@@ -135,8 +135,7 @@ namespace ResourceMapLauncher
                 {
                     var err = result?.error ?? $"HTTP {(int)resp.StatusCode}";
                     if (err.Contains("capture_in_progress")) err = "地图正在抓取，请稍后再试";
-                    else if (err.Contains("WinError 5") || err.Contains("拒绝访问")) err = "读取游戏进程被拒绝，请以管理员身份运行";
-                    else if (err.Contains("1450") || err.Contains("1455") || err.Contains("PssCaptureSnapshot")) err = "系统资源/内存不足，请关闭占用内存的程序后重试";
+                    else err = CaptureFeedback.Message(CaptureFeedback.Category(result?.error_category, err)) ?? err;
                     DataNotice.Text = "图鉴抓取失败：" + err;
                     return;
                 }

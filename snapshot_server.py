@@ -368,11 +368,13 @@ def _run_capture_worker(mode, refresh_terrain=False, timeout=900, trigger="manua
                 info = diag.classify_error(
                     RuntimeError(str(data.get("__worker_error__"))),
                     fallback_code=data.get("__worker_code__"))
+                # The worker still had the original exception (including
+                # winerror/errno and filename). Do not overrule it with text.
+                category = data.get("__worker_category__") or info["category"]
                 failure = WorkerCaptureError(
                     f"{data.get('__worker_error__')}", mode=mode,
-                    code=data.get("__worker_code__") or info.get("code"),
-                    category=data.get("__worker_category__") or info.get("category", "other"),
-                    legacy_kind=info.get("legacy_kind", "other"),
+                    code=info["code"], category=category,
+                    legacy_kind=diag.legacy_kind(category),
                     phase=data.get("__worker_phase__"),
                     worker_traceback=str(data.get("__worker_traceback__") or ""),
                     stdout=stdout, stderr=stderr, returncode=returncode,
@@ -380,9 +382,13 @@ def _run_capture_worker(mode, refresh_terrain=False, timeout=900, trigger="manua
                 raise failure
             if returncode != 0 or data is None:
                 tail = (stderr + "\n" + stdout).strip()
+                # A full disk can prevent even the worker error JSON from
+                # being written. Classify only the final exception line.
+                info = diag.classify_error(RuntimeError(tail.splitlines()[-1] if tail else ""))
                 failure = WorkerCaptureError(
                     "capture worker failed: " + (tail[-2000:] or f"exit {returncode}"),
-                    mode=mode, stdout=stdout, stderr=stderr, returncode=returncode)
+                    mode=mode, code=info["code"], category=info["category"],
+                    legacy_kind=info["legacy_kind"], stdout=stdout, stderr=stderr, returncode=returncode)
                 raise failure
             event["ok"] = True
             # Surface the PSS clone reaper line in launcher.log as well as the
@@ -571,12 +577,12 @@ def _auto_loop(stop):
                 # worsening memory pressure.
                 delay = min(300.0, delay * (2 ** _auto_failures))
                 print(f"[auto] backoff failures={_auto_failures} delay={delay:g}s", flush=True)
-                if result.get("error_kind") == "commit_limit":
-                    # PSS clone needs a full game-process commit copy. Once
-                    # Windows rejects it for 1450/1455, retrying every 10s
-                    # only makes pressure worse; pause the auto session and
-                    # let the user free memory/pagefile and re-enable it.
-                    print("[auto] commit limit; pausing auto capture", flush=True)
+                # Keep pausing on 1450/1455 and failed PSS creation, even
+                # when the specific diagnosis is not a commit limit.
+                if (result.get("error_kind") == "commit_limit" or
+                        result.get("error_category") == "system_resources" or
+                        "PssCaptureSnapshot" in result.get("error", "")):
+                    print("[auto] snapshot or resource failure; pausing auto capture", flush=True)
                     set_auto(False)
                     break
         except Exception as exc:
@@ -709,6 +715,12 @@ def capture_now(refresh_terrain=False, trigger="manual"):
             _last_error += "（若游戏以管理员身份运行，请同样以管理员身份启动本软件）"
         elif _last_error_category == "process_memory":
             _last_error += "（抓取进程内存分配失败；本次结果未替换上次成功数据。）"
+        elif _last_error_category == "disk":
+            _last_error += "（磁盘空间不足，请检查程序目录和临时目录所在磁盘的剩余空间。）"
+        elif _last_error_category == "files":
+            _last_error += "（文件读写失败，请检查目录权限、文件占用及磁盘状态。）"
+        elif _last_error_category == "snapshot":
+            _last_error += "（创建快照失败，请核对系统错误码和诊断日志。）"
         if not isinstance(e, WorkerCaptureError):
             _record_capture_failure(stage, _last_error, _last_error_kind,
                                     code=_last_error_code, category=_last_error_category,
