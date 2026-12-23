@@ -127,6 +127,7 @@ def _terrain_file_valid(path):
     data = _read_json(path)
     return bool(data.get("terrain_id") and data.get("grid_region")
                 and data.get("grid_types_b64") and data.get("grid_heights_b64")
+                and data.get("grid_material_b64")
                 and data.get("grid_overlay_b64"))
 
 

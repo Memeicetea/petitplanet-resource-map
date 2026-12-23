@@ -134,8 +134,8 @@ readme = ROOT / 'README_snapshot.md' if (ROOT / 'README_snapshot.md').exists() e
 OUT.joinpath('README.md').write_text(package_doc(readme.read_text(encoding='utf8')), encoding='utf8')
 if (ROOT / 'RELEASE_NOTES.md').exists():
     OUT.joinpath('RELEASE_NOTES.md').write_text(package_doc((ROOT / 'RELEASE_NOTES.md').read_text(encoding='utf8')), encoding='utf8')
-if os.environ.get('PP_TEST_BUILD') == '1' and (ROOT / 'TEST_BUILD_1.1.0.md').exists():
-    shutil.copy2(ROOT / 'TEST_BUILD_1.1.0.md', OUT / 'TEST_BUILD_1.1.0.md')
+if os.environ.get('PP_TEST_BUILD') == '1' and (ROOT / 'TEST_BUILD_1.1.1.md').exists():
+    shutil.copy2(ROOT / 'TEST_BUILD_1.1.1.md', OUT / 'TEST_BUILD_1.1.1.md')
 launcher_exe = ROOT / 'launcher' / 'bin' / 'Release' / 'net48' / 'ResourceMapLauncher.exe'
 if launcher_exe.exists():
     # The WPF entry executable must have an ASCII filename. On some Windows 11
