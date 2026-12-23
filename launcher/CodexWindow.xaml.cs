@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Runtime.Serialization.Json;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows;
@@ -24,6 +25,8 @@ namespace ResourceMapLauncher
         private bool _capturing;
         private readonly DispatcherTimer _starsTimer;
         private DateTime _starsStamp = DateTime.MinValue;
+        private DateTime _ownerStamp = DateTime.MinValue;
+        private string? _viewVersion;
 
         public CodexWindow(string root)
         {
@@ -58,11 +61,11 @@ namespace ResourceMapLauncher
             RefreshStarsIfChanged();
         }
 
-        private DateTime StarFileStamp()
+        private DateTime StarFileStamp(string file = "star_map.json")
         {
             try
             {
-                var path = Path.Combine(_root, "state", "star_map.json");
+                var path = Path.Combine(_root, "state", file);
                 return File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
             }
             catch { return DateTime.MinValue; }
@@ -71,8 +74,10 @@ namespace ResourceMapLauncher
         private void RefreshStarsIfChanged()
         {
             var stamp = StarFileStamp();
-            if (stamp == _starsStamp) return;
+            var ownerStamp = StarFileStamp("star_map_owner.json");
+            if (stamp == _starsStamp && ownerStamp == _ownerStamp) return;
             _starsStamp = stamp;
+            _ownerStamp = ownerStamp;
             var stars = ReadStars();
             foreach (var item in _items)
                 item.MaxStars = stars.TryGetValue(item.ConfigId, out var s) ? s : 0;
@@ -158,8 +163,15 @@ namespace ResourceMapLauncher
         private async void ClearCodexCache_Click(object sender, RoutedEventArgs e)
         {
             if (_capturing) return;
-            if (MessageBox.Show("清除图鉴缓存后，已解锁/星级记录会回到未解锁状态，下一次抓取会重新建立缓存。继续吗？",
-                    "清除图鉴缓存", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            // The timer can refresh the displayed account during the dialog.
+            var version = _viewVersion;
+            if (string.IsNullOrEmpty(version))
+            {
+                DataNotice.Text = "无法确认当前图鉴的归属，请先抓取图鉴。";
+                return;
+            }
+            if (MessageBox.Show("只清除当前显示账号的本地图鉴缓存和星级记录？其他账号的记录将保留。",
+                    "清除图鉴缓存", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
                 return;
             _capturing = true;
             ClearCodexCacheButton.IsEnabled = false;
@@ -167,16 +179,25 @@ namespace ResourceMapLauncher
             {
                 using var req = new HttpRequestMessage(HttpMethod.Post, "http://127.0.0.1:8791/api/codex/cache/clear");
                 req.Headers.TryAddWithoutValidation("X-PetitPlanet-Action", "1");
+                req.Headers.Add("X-PetitPlanet-Codex-Version", version!);
                 using var resp = await _http.SendAsync(req);
                 var text = await resp.Content.ReadAsStringAsync();
                 var result = ReadJsonText<CodexCaptureResponse>(text);
                 if (result == null || !result.ok)
                 {
-                    DataNotice.Text = "清除图鉴缓存失败：" + (result?.error ?? $"HTTP {(int)resp.StatusCode}");
+                    DataNotice.Text = result?.error switch
+                    {
+                        "codex_view_changed" => "图鉴已更新，未清除。请刷新后重新确认。",
+                        "codex_owner_unknown" => "无法确认当前图鉴的归属，未清除。请先抓取图鉴。",
+                        "cache_clear_failed" => "清除失败，请检查缓存文件是否可写或被占用。",
+                        _ => "清除图鉴缓存失败：" + (result?.error ?? $"HTTP {(int)resp.StatusCode}")
+                    };
                     return;
                 }
                 LoadCodex();
-                DataNotice.Text = "图鉴缓存已清除；下次抓取图鉴将重新建立进度缓存";
+                DataNotice.Text = result.cleanup_pending
+                    ? "当前账号的图鉴缓存已清除，部分临时备份未能删除。"
+                    : "图鉴缓存已清除；下次抓取图鉴将重新建立进度缓存";
             }
             catch (Exception ex)
             {
@@ -212,16 +233,24 @@ namespace ResourceMapLauncher
         private Dictionary<string, int> ReadStars()
         {
             var map = new Dictionary<string, int>(StringComparer.Ordinal);
+            _viewVersion = null;
             try
             {
                 var path = Path.Combine(_root, "state", "star_map.json");
                 if (!File.Exists(path)) return map;
-                var text = File.ReadAllText(path, Encoding.UTF8);
+                var owner = Path.Combine(_root, "state", "star_map_owner.json");
+                var starsBytes = File.ReadAllBytes(path);
+                var text = Encoding.UTF8.GetString(starsBytes);
                 foreach (Match m in Regex.Matches(text, "\"(\\d+)\"\\s*:\\s*(\\d+)"))
                 {
                     if (int.TryParse(m.Groups[2].Value, out var stars))
                         map[m.Groups[1].Value] = Math.Max(0, Math.Min(3, stars));
                 }
+                // Bind the confirmation to the same bytes as the service.
+                // Never send the account number or the star data in a header.
+                using var sha = SHA256.Create();
+                var bytes = File.ReadAllBytes(owner).Concat(new byte[] { 0 }).Concat(starsBytes).ToArray();
+                _viewVersion = BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
             }
             catch { }
             return map;
@@ -249,8 +278,9 @@ namespace ResourceMapLauncher
         private void LoadCodex()
         {
             var catalog = ReadJson<CodexCatalogFile>(Path.Combine(_root, "state", "codex_catalog.json"));
-            var stars = ReadStars();
             _starsStamp = StarFileStamp();
+            _ownerStamp = StarFileStamp("star_map_owner.json");
+            var stars = ReadStars();
             var result = new List<CodexItem>();
             foreach (var e in catalog?.entries ?? new List<CodexCatalogEntry>())
             {

@@ -1,5 +1,7 @@
 """Local map UI with external PSS snapshot capture (no injection)."""
 import json
+import stat
+import hashlib
 import os
 import ctypes
 import shutil
@@ -472,24 +474,110 @@ def codex_capture_now():
         _codex_busy = False
 
 
-def clear_codex_cache():
-    """Remove the long-term Codex progress cache on explicit user request."""
+def _codex_view_version(owner):
+    """Match the exact owner and view bytes shown by the launcher."""
+    with open(owner, "rb") as f:
+        version = hashlib.sha256(f.read())
+    version.update(b"\0")
+    with open(STARS, "rb") as f:
+        version.update(f.read())
+    return version.hexdigest()
+
+
+def _codex_cache_paths(owner):
+    from codex_collector import read_star_map
+
+    with open(owner, encoding="utf-8-sig") as f:
+        record = json.load(f)
+    uid = record.get("uid") if isinstance(record, dict) else None
+    if type(uid) is not int or uid <= 0 or get_player_uid() not in (0, uid):
+        return None
+    history = os.path.join(STATE, f"star_map_{uid}.json")
+    if read_star_map(history) != read_star_map(STARS):
+        return None
+    return [os.path.join(STATE, "codex_objects.json"), owner, history]
+
+
+def _clear_codex_files(paths):
+    # Windows can rename read-only files but refuses to delete them. Reject
+    # the whole request before moving even one file in that case.
+    existing = []
+    for path in [*paths, STARS]:
+        try:
+            metadata = os.lstat(path)
+        except FileNotFoundError:
+            continue
+        if (not stat.S_ISREG(metadata.st_mode) or not os.access(path, os.W_OK) or
+                (os.name == "nt" and metadata.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)):
+            raise OSError("invalid or read-only cache file")
+        if path != STARS:
+            existing.append(path)
+    # Check write access before touching existing data. Keep originals on
+    # the same volume until publication succeeds, and never delete a backup
+    # that failed to move back.
+    staging = tempfile.mkdtemp(prefix=".codex-clear-", dir=STATE)
+    fresh = os.path.join(staging, "empty.json")
+    parked = []
+    cleanup_pending = False
+    try:
+        with open(fresh, "x", encoding="utf8") as f:
+            f.write("{}")
+        for original in existing:
+            backup = os.path.join(staging, os.path.basename(original))
+            os.rename(original, backup)
+            parked.append((original, backup))
+        os.replace(fresh, STARS)
+    except OSError:
+        for original, backup in reversed(parked):
+            try:
+                if not os.path.lexists(original):
+                    os.rename(backup, original)
+            except OSError:
+                pass
+        raise
+    else:
+        # The empty view is committed. A locked backup must not signal a
+        # failed clear or prevent removal of the other staged files.
+        for _, backup in parked:
+            try:
+                os.remove(backup)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                cleanup_pending = True
+    finally:
+        try:
+            os.remove(fresh)
+        except OSError:
+            pass
+        try:
+            os.rmdir(staging)  # only if empty
+        except OSError:
+            pass
+    return cleanup_pending
+
+
+def clear_codex_cache(expected_version=None):
+    """Clear only the displayed account, after verifying its ownership."""
     with _lock:
         if _stopping:
             return {"ok": False, "error": "service_stopping"}
         if _busy or _codex_busy:
             return {"ok": False, "error": "capture_in_progress"}
-        for name in ("star_map.json", "star_map_owner.json", "codex_objects.json"):
+        owner = os.path.join(STATE, "star_map_owner.json")
+        try:
             try:
-                os.remove(os.path.join(STATE, name))
-            except OSError:
-                pass
-        for path in glob.glob(os.path.join(STATE, "star_map_*.json")):
-            try:
-                os.remove(path)
-            except OSError:
-                pass
-    return {"ok": True, "cleared": True, "kind": "codex"}
+                if expected_version is not None and expected_version != _codex_view_version(owner):
+                    return {"ok": False, "error": "codex_view_changed"}
+                paths = _codex_cache_paths(owner)
+            except (FileNotFoundError, ValueError):
+                paths = None
+            if paths is None:
+                return {"ok": False, "error": "codex_owner_unknown"}
+            cleanup_pending = _clear_codex_files(paths)
+        except OSError:
+            return {"ok": False, "error": "cache_clear_failed"}
+    return {"ok": True, "cleared": True, "kind": "codex", "cleanup_pending": cleanup_pending}
 
 
 def status():
@@ -921,7 +1009,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, codex_capture_now())
                 return
             if path == "/api/codex/cache/clear":
-                self._json(200, clear_codex_cache())
+                version = self.headers.get("X-PetitPlanet-Codex-Version")
+                self._json(200, clear_codex_cache(version))
                 return
             if path == "/api/auto":
                 n = int(self.headers.get("Content-Length") or 0)
