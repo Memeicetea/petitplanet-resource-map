@@ -2308,6 +2308,8 @@ function cropSoilSet(entities){
 function isOriginGhost(e){
   const w=e.world_xyz;
   if(!w || Math.abs(w[0])>=3 || Math.abs(w[1])>=3 || Math.abs(w[2])>=3) return false;
+  // Fish at a travel-map origin are not shop or scene placeholders.
+  if(kindOf(e)==="fish") return false;
   const g=Number(e.guid)||0;
   return g>=1e15;
 }
@@ -2327,29 +2329,63 @@ function isStationHelper(e){
     cfg==="150363" || a.includes("1502bigua_shiheyigongjujia") ||
     cfg==="20025" || a.includes("xiaofenbobodanhao");
 }
-// A small fish shadow is a school: 5-6 small-shadow entity instances at the
-// same grid represent ONE shadow. The renderer already merges them with this
-// key; counts/filters must use the same identity.
 function fishShadowClassOf(e){
-  const a=String(e&&e.asset_path||"").toLowerCase();
-  return (a.includes("bigshadow")||a.includes("_big"))?"big":(a.includes("mediumshadow")?"medium":(a.includes("smallshadow")?"small":"medium"));
+  const a=String(e.asset_path||"").toLowerCase();
+  if(a.includes("smallshadow") || Number(e.config_id)===1) return "small";
+  if(a.includes("bigshadow") || a.includes("_big") || Number(e.config_id)===3) return "big";
+  return "medium";
 }
-function fishShadowGroupKey(e){
-  if(!e || !e.grid_xy) return "";
-  return fishShadowClassOf(e)+"|"+Number(e.grid_xy[0]).toFixed(2)+"|"+Number(e.grid_xy[1]).toFixed(2);
+// Build one index from surviving entities. Never infer species from position:
+// several fish can share a grid, and config 1/2/3 describes a shadow only.
+function indexFish(d){
+  const previous=state.fishInfoByGuid.get(state.selected);
+  const byShadow=new Map(), groups=new Map();
+  for(const fg of d.fish_groups||[]){
+    for(const guid of fg.shadow_guids||[]) byShadow.set(String(guid),fg);
+  }
+  state.fishInfoByGuid=new Map();
+  for(const e of d.entities||[]){
+    if(kindOf(e)!=="fish" || e.guid==null || e.guid==="" || state.byGuid.get(e.guid)!==e) continue;
+    if(!Number.isFinite(e.grid_xy?.[0]) || !Number.isFinite(e.grid_xy?.[1])) continue;
+    if(state.contained.has(e.guid) || isHiddenEntity(e) || isStationHelper(e)) continue;
+    const source=byShadow.get(String(e.guid));
+    const direct=!source && !/shadow/i.test(e.asset_path||"") && Number(e.config_id)>3;
+    const cfg=direct ? e.config_id : source?.fish_config;
+    const matched=source?.matched!==false && Number.isSafeInteger(Number(cfg)) && Number(cfg)>3;
+    // Legacy snapshots without a group table can still represent a small
+    // school. An ordinary shadow is always independent, even at the same spot.
+    const key=source || (!direct && fishShadowClassOf(e)==="small"
+      ? "school:"+e.grid_xy[0].toFixed(2)+","+e.grid_xy[1].toFixed(2) : e);
+    let fg=groups.get(key);
+    if(!fg){
+      const info=direct ? {...e, star:e.star??e.virtual_stars, size_scale:e.size_scale??e.sizeScale,
+        rainbow:e.rainbow || bioIsRainbow(e)} : source;
+      fg={...(matched?info:{}), fish_config:matched?cfg:null, shadow_guids:[]};
+      groups.set(key,fg);
+    }
+    fg.shadow_guids.push(e.guid);
+    state.fishInfoByGuid.set(e.guid,fg);
+  }
+  state.fishGroups=[...groups.values()];
+  const current=state.fishInfoByGuid.get(state.selected);
+  if(previous && (!current || String(previous.fish_config)!==String(current.fish_config) ||
+    (previous.logical_fish_id && String(previous.logical_fish_id)!==String(current.logical_fish_id)))) state.selected=null;
+  if(current && state.selected!=null) state.selected=current.shadow_guids[0];
+  if(state.noticeFish!==state.selected) state.noticeFish=null;
+}
+function fishRepresentative(e){
+  return e.guid!=null && state.fishInfoByGuid.get(e.guid)?.shadow_guids[0]===e.guid && state.byGuid.get(e.guid)===e;
 }
 function fishShadowCounts(entities){
-  let entityCount=0; const keys=new Set();
-  for(const e of (entities||[])){
+  let entityCount=0, groupCount=0;
+  for(const e of entities||[]){
     if(kindOf(e)!=="fish") continue;
     entityCount++;
-    const key=fishShadowGroupKey(e);
-    keys.add(key || ("guid:"+(e.guid??entityCount)));
+    if(fishRepresentative(e)) groupCount++;
   }
-  return {entityCount, groupCount:keys.size};
+  return {entityCount,groupCount};
 }
 function kindCountsFrom(data){
-  const fishSeen=new Set();
   const counts={};
   let reefHoles=0;
   const contained=computeContained(data.entities||[]).set;
@@ -2360,11 +2396,7 @@ function kindCountsFrom(data){
     const k=kindOf(e);
     if(DECORATION_KINDS.has(k) || IGNORED_KINDS.has(k)) continue;
     if(k==="reef"){ reefHoles++; continue; }
-    if(k==="fish"){
-      const fk=fishShadowGroupKey(e);
-      if(fk && fishSeen.has(fk)) continue;
-      if(fk) fishSeen.add(fk);
-    }
+    if(k==="fish" && state.data===data && !fishRepresentative(e)) continue;
     counts[k]=(counts[k]||0)+1;
   }
   if(reefHoles){
@@ -2573,10 +2605,32 @@ function islandBox(){
   }
   return DEFAULT_ISLAND;
 }
+// Cache the unobstructed area on layout changes, never on every frame.
+let mapArea=null;
+function measureMapArea(){
+  const cards=document.querySelector("aside"), bar=document.querySelector(".bottom-bar");
+  const header=document.querySelector(".head");
+  if(!cards || !bar || !header){ mapArea=null; return; }
+  const right=cards.getBoundingClientRect().left || VW;
+  const top=header.getBoundingClientRect().bottom;
+  const bottom=bar.getBoundingClientRect().top || VH;
+  mapArea={right,top,bottom};
+}
 // Fit the whole island by moving the fitted camera distance. After the fit,
 // user zoom changes focal length only (optical zoom), so close inspection does
 // not turn the map into a wide-angle/dolly view.
-function fitDistanceForMap(){
+function fitDistanceForMap(protectFish=false){
+  // Fit visible fish on first view and Home only. Follow and manual drags keep their targets.
+  const fish=[], bounds=state.meta?.island_bounds;
+  if(protectFish && state.data && bounds?.length===4){
+    for(const e of frameEntities.get(state.data) || state.data.entities || []){
+      const xy=e.grid_xy;
+      if(xy && Number.isFinite(xy[0]) && Number.isFinite(xy[1]) &&
+         kindOf(e)==="fish" && insideIslandMargin(e,bounds) && !isHiddenEntity(e)) fish.push(xy);
+    }
+  }
+  const {right,top,bottom}=mapArea || {right:VW,top:0,bottom:VH};
+  const pad=Math.min(76*fishIconScaleValue()+28,right*.18), gap=Math.min(76,(bottom-top)*.18);
   const b=islandBox();
   const hmax=Math.max(0,(state.maxHeight||0)*unitH);
   cam.panX=0; cam.panY=0;
@@ -2600,7 +2654,12 @@ function fitDistanceForMap(){
     } else {
       for(const x of [b.x0,b.x1]) for(const y of [b.y0,b.y1]) for(const h of [0,hmax]) include(x,y,h);
     }
-    const sc=Math.max(maxX/(VW*0.47), maxY/(VH*0.46));
+    let sc=Math.max(maxX/(VW*0.47), maxY/(VH*0.46));
+    for(const [x,y] of fish){
+      const [sx,sy]=projXZ(x,y,.2);
+      if(right>240) sc=Math.max(sc,(sx-VW/2)/Math.max(64,right-pad-VW/2),(VW/2-sx)/Math.max(64,VW/2-pad));
+      if(bottom-top>180) sc=Math.max(sc,(sy-VH/2)/Math.max(64,bottom-gap-VH/2),(VH/2-sy)/Math.max(64,VH/2-top-gap));
+    }
     if(!Number.isFinite(sc)||sc<=0) break;
     d*=sc;
     if(Math.abs(sc-1)<0.008) break;
@@ -2613,7 +2672,7 @@ function fitIsland(){
   if(!VW||!VH) return;
   const ib=islandBox();
   cam.tx=ib.cx; cam.tz=ib.cy; cam.panX=0; cam.panY=0;
-  fitDistanceForMap();
+  fitDistanceForMap(true);
 }
 function fitFollow(){
   if(!VW||!VH) return;
@@ -2633,6 +2692,7 @@ function fitForExtent(){
 function setupCanvas(){
   VW=stage.clientWidth; VH=stage.clientHeight;
   if(!VW||!VH) return;
+  measureMapArea();
   DPR=Math.min(1.25, window.devicePixelRatio||1);
   canvas.width=Math.round(VW*DPR); canvas.height=Math.round(VH*DPR);
   models2dCanvas.width=Math.round(VW*DPR); models2dCanvas.height=Math.round(VH*DPR);
@@ -3570,23 +3630,10 @@ const CREATURE_QUALITY={
   "44107":"gold"  // 豹纹守宫：游戏内金色品质
 };
 const QUALITY_BG={gold:"#c8a13c",purple:"#a57ba7",white:"#dbd5c4",rainbow:"#e8b8ff","":"#dbd5c4"};
-function relatedFish(e){
-  if(!e || !state.data || !/shadow/i.test(e.asset_path||"")) return null;
-  const g=e.grid_xy; if(!g) return null;
-  let best=null, bd=2.2;
-  for(const o of state.data.entities||[]){
-    if(!o.grid_xy || o===e || /shadow/i.test(o.asset_path||"")) continue;
-    const cfg=Number(o.config_id||0);
-    if(!(cfg>=41000 && cfg<43000)) continue;
-    const d=Math.hypot(o.grid_xy[0]-g[0], o.grid_xy[1]-g[1]);
-    if(d<bd){ bd=d; best=o; }
-  }
-  return best;
-}
 function bioQuality(e){
   if(!e) return "";
   const fishInfo=state.fishInfoByGuid && state.fishInfoByGuid.get(e.guid);
-  if(fishInfo && fishInfo.fish_config) return fishQuality(fishInfo);
+  if(fishInfo) return fishQuality(fishInfo);
   if(/shadow/i.test(e.asset_path||"")) return "";
   // Rainbow/color is a separate star category, not a quality. Quality always
   // falls through to the species/base quality (white/purple/gold).
@@ -3609,7 +3656,6 @@ function bioQuality(e){
   const lvl=Number(e.level||0);
   if(lvl>=5) return "gold";
   if(lvl>=4) return "purple";
-  if(/shadow/i.test(a)){ const f=relatedFish(e); if(f) return bioQuality(f); }
   return "white";
 }
 function bioGlowColor(q){
@@ -3628,9 +3674,8 @@ function bioUncollected(e){
   let cfg=String(e.config_id??"");
   if(k==="fish"){
     const fi=state.fishInfoByGuid && state.fishInfoByGuid.get(e.guid);
-    // Direct fish (for example fish without a shadow group) have no fishInfo;
-    // keep their entity config_id instead of treating them as "collected".
-    if(fi && fi.fish_config) cfg=String(fi.fish_config);
+    if(!fi?.fish_config) return false;
+    cfg=String(fi.fish_config);
   } else if(k!=="insect" && k!=="beach" && k!=="creature"){
     return false;
   }
@@ -3651,8 +3696,8 @@ function bioStarUncollected(e){
   let cfg=String(e.config_id??"");
   if(k==="fish"){
     const fi=state.fishInfoByGuid && state.fishInfoByGuid.get(e.guid);
-    // Direct fish have no fishInfo; fall back to their entity config_id.
-    if(fi && fi.fish_config) cfg=String(fi.fish_config);
+    if(!fi?.fish_config) return false;
+    cfg=String(fi.fish_config);
   }
   const maxStars=Number(m[cfg])||0;
   if(maxStars<=0 || maxStars>=3) return false;
@@ -3672,7 +3717,7 @@ function fishStar(fishInfo){
   if(!fishInfo) return 0;
   if(fishInfo.star!=null){
     const n=Math.round(Number(fishInfo.star)||0);
-    if(n>0) return Math.max(1, Math.min(4, n));
+    if(n>=1 && n<=3) return n;
   }
   return starFromScale(fishInfo.size_scale);
 }
@@ -3691,10 +3736,9 @@ function fishIsRainbow(fg){ return !!(fg && (fg.rainbow || Number(fg.color_id||0
 function bioIsRainbow(e){
   if(!e) return false;
   const fishInfo=state.fishInfoByGuid && state.fishInfoByGuid.get(e.guid);
-  if(fishInfo && fishInfo.fish_config) return fishIsRainbow(fishInfo);
+  if(fishInfo) return fishIsRainbow(fishInfo);
   if(Number(e.color_id ?? e.colorId ?? 0) > 0) return true;
   if(e.quality==="rainbow" || e.quality==="彩" || e.is_iridescent) return true;
-  if(/shadow/i.test(e.asset_path||"")){ const f=relatedFish(e); return f?bioIsRainbow(f):false; }
   return false;
 }
 function bioVisualQuality(e){ return bioIsRainbow(e) ? "rainbow" : bioQuality(e); }
@@ -3747,7 +3791,9 @@ function bioPass(e){
   if(st===0){ if(state.bioStars.size<BIO_STAR_DEFS.length) return false; }
   else if(!state.bioStars.has(String(st))) return false;
   // Quality is the base quality for normal creatures.
-  return state.bioQualities.has(bioQuality(e));
+  const q=bioQuality(e);
+  if(type==="fish" && !q) return state.bioQualities.size===BIO_QUALITY_DEFS.length;
+  return state.bioQualities.has(q);
 }
 function drawStarPip(g,cx,cy,r){
   // Five-point gold star with a soft gradient, dark outline and specular dot.
@@ -4009,103 +4055,118 @@ function fishOutlineFor(img,color){
   trimMapCache(fishOutlineCache, FISH_OUTLINE_CACHE_LIMIT);
   return c;
 }
-function fishGroupInfoFor(cls,gx,gy,guid){
-  const want=cls==="small"?1:(cls==="medium"?2:3);
-  // Prefer the exact entity-to-group mapping. The old class+grid-only match
-  // could return another species when two fish groups shared a cell.
-  if(guid!=null){
-    for(const fg of (state.fishGroups||[])){
-      if((fg.shadow_guids||[]).some(g=>String(g)===String(guid))) return fg;
-    }
-  }
-  for(const fg of (state.fishGroups||[])){
-    if(Number(fg.shadow_config)!==want) continue;
-    const g=fg.shadow_grid||[];
-    if(g.length>=2 && Math.abs(Number(g[0])-gx)<0.15 && Math.abs(Number(g[1])-gy)<0.15) return fg;
-  }
-  return null;
-}
 function fishDisplayName(fg){
   const cfg=String(fg&&fg.fish_config||"");
-  return (state.namesByConfig&&state.namesByConfig[cfg]) || (state.officialNamesByConfig&&state.officialNamesByConfig[cfg]) || (cfg?("鱼种 "+cfg):"未知鱼");
-}
-function fishDisplayIcon(fg){
-  if(!fg || !fg.fish_config) return "";
-  return iconHrefFor({config_id:fg.fish_config, asset_path:""});
+  return (state.namesByConfig&&state.namesByConfig[cfg]) || (state.officialNamesByConfig&&state.officialNamesByConfig[cfg]) || (cfg?("鱼种 "+cfg):"未识别鱼影");
 }
 function fishQuality(fg){
-  if(!fg || !fg.fish_config) return "white";
-  // Rainbow is a star category; quality is the species' base quality.
-  const cfg=String(fg.fish_config);
-  let q=(state.qualityByConfig && state.qualityByConfig[cfg]) || "";
-  if(!q && state.qualityByName) q=state.qualityByName[fishDisplayName(fg)] || "";
-  if(!q && fg.is_fish_king) q="gold";
-  return q || "white";
+  if(!fg?.fish_config) return "";
+  const valid=entry=>{
+    const q=entry?.quality??entry;
+    return q==="white" || q==="purple" || q==="gold" ? q : "";
+  };
+  return valid(state.qualityByConfig[fg.fish_config]) || valid(fg.quality)
+    || valid(state.qualityByName[fishDisplayName(fg)]) || (fg.is_fish_king?"gold":"");
+}
+// Measure the current sprite (including stars) or its named fallback once.
+// All offsets below are canvas pixels. Grid coordinates remain untouched.
+function measureFish(it){
+  const fg=it.fishInfo, scale=fishIconScaleValue(), z=cam.zoom*.85*it.persp;
+  const img=fg.fish_config && iconImageFor({config_id:fg.fish_config,asset_path:""});
+  if(img){
+    const h=clamp(SIZES.fish*1.25*z,11,44)*scale;
+    const w=Math.min(76*scale,h*img.naturalWidth/img.naturalHeight);
+    const star=fishStar(fg), sr=clamp(h*.135,5.4,7.8);
+    const starWidth=star>1 ? sr+Math.sin((star-1)*.27)*(h/2+sr*1.35) : sr;
+    Object.assign(it,{img,w,h,star,sr,half:Math.max(w/2,starWidth)+5,up:h/2+(star?sr*2.5:5),down:h/2+5});
+  }else{
+    const cls=it.fishClass, s=clamp(1.6*z,6,22)*scale*(cls==="big"?1.73:cls==="medium"?1.33:1);
+    const caption=fg.fish_config ? fishDisplayName(fg) : "鱼影 ?";
+    const labelWidth=Math.min(115,Array.from(caption).length*12+14);
+    const sy=s*(cls==="small"?1.15:.75);
+    Object.assign(it,{s,caption,labelWidth,half:Math.max(s*(cls==="small"?2.12:1.2),labelWidth/2)+3,up:sy+3,down:sy+22});
+  }
+}
+const fishLabelSlots=(()=>{
+  // Precompute off-axis slots once, not on every camera movement.
+  const offsets=[];
+  for(let r=1;r<=10;r++){
+    offsets.push([-r,0],[r,0],[0,-r],[0,r]);
+    for(let k=1;k<r;k++) for(const dx of [-1,1]) for(const dy of [-1,1]){
+      offsets.push([dx*r,dy*k],[dx*k,dy*r]);
+    }
+    offsets.push([-r,-r],[r,-r],[-r,r],[r,r]);
+  }
+  return offsets;
+})();
+function layoutFish(markers){
+  const overlaps=(a,b,x=a.x,y=a.y)=>Math.abs(x-b.x)<a.half+b.half+3 &&
+    y-a.up<b.y+b.down+3 && y+a.down>b.y-b.up-3;
+  const fixed=[], moving=[];
+  for(const a of markers){
+    (markers.some(b=>a!==b && overlaps(a,b)) ? moving : fixed).push(a);
+  }
+  if(!moving.length) return;
+  moving.sort((a,b)=>a.x-b.x || a.y-b.y || String(a.e.guid).localeCompare(String(b.e.guid)));
+  const anchors=moving.map(m=>[m.x,m.y]);
+  const g=entityCtx;
+  g.save();
+  for(const a of moving){
+    // Reserve isolated icons and true positions before placing a cluster.
+    const keepClear=mapArea && a.x<=mapArea.right && a.y>=mapArea.top && a.y<=mapArea.bottom;
+    for(const [dx,dy] of fishLabelSlots){
+      const x=a.x+Math.sign(dx)*(a.half+10+(Math.abs(dx)-1)*(a.half+3));
+      const y=a.y+Math.sign(dy)*((dy>0?a.up:a.down)+10+(Math.abs(dy)-1)*((a.up+a.down)/2+3));
+      if(x-a.half<0 || x+a.half>VW || y-a.up<0 || y+a.down>VH) continue;
+      if(keepClear && (x+a.half>mapArea.right-3 || y-a.up<mapArea.top+3 || y+a.down>mapArea.bottom-3)) continue;
+      if(fixed.some(b=>overlaps(a,b,x,y))) continue;
+      if(anchors.some(([ax,ay])=>Math.abs(ax-x)<a.half+3 && ay>y-a.up-3 && ay<y+a.down+3)) continue;
+      g.beginPath(); g.moveTo(a.x,a.y); g.lineTo(x,y);
+      g.strokeStyle="#fff8e7"; g.lineWidth=3; g.stroke();
+      g.strokeStyle="#245e70"; g.lineWidth=1.3; g.stroke();
+      g.beginPath(); g.arc(a.x,a.y,2.7,0,Math.PI*2);
+      g.fillStyle="#245e70"; g.fill(); g.strokeStyle="#fff8e7"; g.stroke();
+      a.x=x; a.y=y;
+      break;
+    }
+    fixed.push(a);
+  }
+  g.restore();
 }
 function drawFishGroup(it,order){
-  const finfo=it.fishInfo;
-  if(finfo && finfo.fish_config){
-    const fe={config_id:finfo.fish_config, asset_path:""};
-    const img=iconImageFor(fe);
-    if(img){
-      // Preserve the native fish icon aspect ratio (64x34 etc.) and make the
-      // marker large enough to read on the isometric map.
-      const fishScale=fishIconScaleValue();
-      // Fish icons scale with the camera like the other creature markers. The
-      // 1.25 factor keeps the old default-size look while removing the fixed
-      // 26+zoom screen-size anchor that made fish look frozen while zooming.
-      const h=clamp(SIZES.fish*1.25*cam.zoom*0.85*(it.persp||1),11,44)*fishScale;
-      const ar=(img.naturalWidth||1)/(img.naturalHeight||1);
-      const w=Math.min(76*fishScale, h*ar);
-      const q=fishIsRainbow(finfo) ? "rainbow" : fishQuality(finfo);
-      const unc=bioUncollected(it.e);
-      const outline=fishOutlineMode(finfo,unc);
-      ectx.beginPath(); ectx.ellipse(it.x,it.y+h*.36,w*.42,h*.13,0,0,Math.PI*2);
-      ectx.fillStyle="rgba(6,28,40,.20)"; ectx.fill();
-      // Fish-silhouette quality outline (not a rectangular box).
-      const qc=outline ? bioGlowColor(outline==="uncollected"?"white":outline) : "";
-      const d=Math.max(2.0,h*(outline==="white"?0.035:0.065));
-      const offs=[[-d,0],[d,0],[0,-d],[0,d],[-d,-d],[d,-d],[-d,d],[d,d]];
-      if(outline==="rainbow"){
-        const cols=["#ff3d8d","#ff9a3d","#ffe45c","#4fe3ff","#7f63ff","#55f29b"];
-        [1.0,1.9].forEach((mul,ring)=>{
-          offs.forEach(([ox,oy],i)=>{
-            const sil=fishOutlineFor(img,cols[(i+ring*2)%cols.length]);
-            ectx.drawImage(sil,it.x-w/2+ox*mul,it.y-h/2+oy*mul,w,h);
-          });
+  const {fishInfo:finfo,img,w,h,star,sr,s,x,y}=it;
+  addHit(it.e.guid,x-it.half,y-it.up,x+it.half,y+it.down,order,null);
+  if(img){
+    const outline=fishOutlineMode(finfo,bioUncollected(it.e));
+    ectx.beginPath(); ectx.ellipse(x,y+h*.36,w*.42,h*.13,0,0,Math.PI*2);
+    ectx.fillStyle="rgba(6,28,40,.20)"; ectx.fill();
+    // Fish-silhouette quality outline (not a rectangular box).
+    const qc=outline ? bioGlowColor(outline) : "";
+    const d=Math.max(2.0,h*(outline==="white"?0.035:0.065));
+    const offs=[[-d,0],[d,0],[0,-d],[0,d],[-d,-d],[d,-d],[-d,d],[d,d]];
+    if(outline==="rainbow"){
+      const cols=["#ff3d8d","#ff9a3d","#ffe45c","#4fe3ff","#7f63ff","#55f29b"];
+      [1.0,1.9].forEach((mul,ring)=>{
+        offs.forEach(([ox,oy],i)=>{
+          const sil=fishOutlineFor(img,cols[(i+ring*2)%cols.length]);
+          ectx.drawImage(sil,x-w/2+ox*mul,y-h/2+oy*mul,w,h);
         });
-      } else if(outline==="uncollected"){
-        // Uncollected warning overrides quality, but not rainbow.
-        const sil=fishOutlineFor(img,"#ff4a2c");
-        for(const [ox,oy] of offs) ectx.drawImage(sil,it.x-w/2+ox,it.y-h/2+oy,w,h);
-        for(const [ox,oy] of offs) ectx.drawImage(sil,it.x-w/2+ox*1.85,it.y-h/2+oy*1.85,w,h);
-      } else if(outline){
-        const sil=fishOutlineFor(img,qc);
-        for(const [ox,oy] of offs) ectx.drawImage(sil,it.x-w/2+ox,it.y-h/2+oy,w,h);
-      }
-      ectx.drawImage(img,it.x-w/2,it.y-h/2,w,h);
-      const star=Number(finfo.star)||0;
-      if(star>0){
-        const sr=clamp(h*0.135,5.4,7.8);
-        drawStarArc(ectx,it.x,it.y,sr,star,h/2+sr*1.35);
-      }
-      addHit(it.e.guid,it.x-w/2-2,it.y-h/2-2,it.x+w/2+2,it.y+h/2+2,order,null);
-      it.top=[it.x,it.y,it.d,it.persp]; it.size=Math.max(w,h);
-      return;
+      });
+    } else if(outline==="uncollected"){
+      // Uncollected warning overrides quality, but not rainbow.
+      const sil=fishOutlineFor(img,"#ff4a2c");
+      for(const [ox,oy] of offs) ectx.drawImage(sil,x-w/2+ox,y-h/2+oy,w,h);
+      for(const [ox,oy] of offs) ectx.drawImage(sil,x-w/2+ox*1.85,y-h/2+oy*1.85,w,h);
+    } else if(outline){
+      const sil=fishOutlineFor(img,qc);
+      for(const [ox,oy] of offs) ectx.drawImage(sil,x-w/2+ox,y-h/2+oy,w,h);
     }
+    ectx.drawImage(img,x-w/2,y-h/2,w,h);
+    if(star) drawStarArc(ectx,x,y,sr,star,h/2+sr*1.35);
+    return;
   }
-  const cls=it.fishClass||"medium";
-  // Normal fish shadows stay untouched. A virtual test fish can explicitly
-  // carry quality:"gold" to preview the gold glow without changing shadows.
-  const quality=state.altHideQuality ? "" : (it.e.quality || "");
-  // Fish were too small to read (especially the school); keep them clearly
-  // visible at every zoom, while medium/large still step by 1/3 each.
-  const base=clamp(1.6*cam.zoom*0.85*(it.persp||1),6.0,22.0);
-  // Large is still visibly bigger than medium, but no longer dominates the
-  // map; keep the school readable rather than cartoonishly large.
-  const s=(cls==="big"?base*1.33*1.30:(cls==="medium"?base*1.33:base))*fishIconScaleValue();
+  const cls=it.fishClass, quality=state.altHideQuality ? "" : (it.e.quality||"");
   const bulk=cls==="big"?1.15:(cls==="small"?0.94:1.0);
-  let x0,x1,y0,y1;
   if(cls==="small"){
     const n=Math.max(5,Math.min(6,it.fishCount||5));
     const spots5=[[-1.18,-.22],[-.30,-.54],[.62,-.28],[-.56,.42],[.42,.48]];
@@ -4118,15 +4179,20 @@ function drawFishGroup(it,order){
       const dx=spots[i][0], dy=spots[i][1];
       drawFishShape(it.x+dx*s,it.y+dy*s,s*.88,rots[i],bulk,quality);
     }
-    x0=it.x-1.85*s; x1=it.x+1.85*s; y0=it.y-1.15*s; y1=it.y+1.05*s;
   } else {
     ectx.beginPath(); ectx.ellipse(it.x,it.y+.34*s,1.15*s,.28*s,0,0,Math.PI*2);
     ectx.fillStyle="rgba(6,28,40,.16)"; ectx.fill();
     drawFishShape(it.x,it.y,s,0,bulk,quality);
-    x0=it.x-1.10*s; x1=it.x+1.18*s; y0=it.y-.72*s; y1=it.y+.62*s;
   }
-  addHit(it.e.guid,x0,y0,x1,y1,order,null);
-  it.top=[it.x,it.y,it.d,it.persp]; it.size=s;
+  const top=y+it.down-20, warn=bioUncollected(it.e);
+  ectx.save();
+  ectx.beginPath(); ectx.roundRect(x-it.labelWidth/2,top,it.labelWidth,18,9);
+  ectx.fillStyle="#fff9ed"; ectx.fill();
+  ectx.strokeStyle=warn?"#ef572f":"#306577"; ectx.lineWidth=1.4; ectx.stroke();
+  ectx.fillStyle=warn?"#af330e":"#204956"; ectx.font='bold 12px "Microsoft YaHei UI",sans-serif';
+  ectx.textAlign="center"; ectx.textBaseline="middle";
+  ectx.fillText(it.caption,x,top+9,it.labelWidth-10);
+  ectx.restore();
 }
 function drawSiteSpriteItem(it, order){
   const {e,x,y,baseH}=it;
@@ -4290,7 +4356,7 @@ function renderMap(){
 
   const items=[];
   const model3dInstances=[];
-  const fishGroups=new Map();
+  const fishMarkers=[];
   for(const e of (d.entities||[])){
     if(p.guid && e.guid===p.guid) continue;
     if(!e.grid_xy || e.grid_xy[0]==null) continue;
@@ -4298,7 +4364,8 @@ function renderMap(){
     const kind=kindOf(e);
     if(IGNORED_KINDS.has(kind)) continue;
     if(BIO_KINDS.has(kind)){
-      if(!bioPass(e)) continue;
+      if(kind==="fish" && !fishRepresentative(e)) continue;
+      if(!bioPass(e) && !(kind==="fish" && e.guid===state.noticeFish && e.guid===state.selected)) continue;
     }
     if(kind==="reef") continue;                 // one rock model per group
     if(kind==="reefhole") continue;              // represented on the reef rock
@@ -4325,27 +4392,14 @@ function renderMap(){
     if(!["building","player","otherplayer","fish","insect","beach","creature"].includes(kind) &&
        gx>=360 && gx<=379 && gy>=132 && gy<=152) baseH+=0.10;
     if(kind==="fish"){
-      const a=(e.asset_path||"").toLowerCase();
-      const cls=(a.includes("bigshadow")||a.includes("_big"))?"big":(a.includes("mediumshadow")?"medium":(a.includes("smallshadow")?"small":"medium"));
-      // Small schools are represented by 5-6 fish entities at the same grid;
-      // merge them into one marker so we draw one clean school, not five
-      // stacked identical icons. Keep different fish groups at the same grid
-      // separate: two species can share a cell, and matching by class/grid
-      // alone made the map use the other species' icon (e.g. 巨骨舌鱼 -> 草鱼).
-      const fi=state.fishInfoByGuid && state.fishInfoByGuid.get(e.guid);
-      // A direct fish entity (with its own config id) is not part of the
-      // shadow group map. Never merge it with a shadow school at the same
-      // cell, otherwise the marker may use the other species' icon.
-      const directInfo=!fi && e.config_id ? {
-        fish_config:e.config_id, star:starCount(e), rainbow:bioIsRainbow(e),
-        color_id:e.color_id, is_fish_king:e.is_fish_king, virtual:e.virtual
-      } : null;
-      const fid=fi ? (String(fi.fish_config||"")+"|"+String((fi.shadow_guids||[])[0]||""))
-        : (directInfo ? "direct|"+String(e.guid) : "");
-      const key=cls+"|"+gx.toFixed(2)+"|"+gy.toFixed(2)+"|"+fid;
-      let fg=fishGroups.get(key);
-      if(!fg){ fg={e,gx,gy,baseH,cls,count:0,info:fi||directInfo||fishGroupInfoFor(cls,gx,gy,e.guid)}; fishGroups.set(key,fg); }
-      fg.count++;
+      const pr=projXZ(gx,gy,baseH+.20);
+      if(pr[0]<-80 || pr[0]>VW+80 || pr[1]<-80 || pr[1]>VH+80) continue;
+      const fishInfo=state.fishInfoByGuid.get(e.guid);
+      const marker={e,kind,x:pr[0],y:pr[1],d:pr[2],persp:pr[3],fishInfo,
+        fishClass:fishShadowClassOf(e),fishCount:fishInfo.shadow_guids.length};
+      measureFish(marker);
+      fishMarkers.push(marker);
+      items.push(marker);
       continue;
     }
     const snowman=isSnowmanEntity(e);
@@ -4373,12 +4427,7 @@ function renderMap(){
        !BIO_KINDS.has(kind) && terrainOccluded(gx,gy,baseH)) continue;
     items.push({e,kind,gx,gy,x:pr[0],y:pr[1],d:pr[2],persp:pr[3],baseH,isModel,sprite,is3d,modelKey,modelHeight});
   }
-  for(const fg of fishGroups.values()){
-    const pr=projXZ(fg.gx,fg.gy,fg.baseH+0.20);
-    if(pr[0]<-80||pr[0]>VW+80||pr[1]<-80||pr[1]>VH+80) continue;
-    // Fish markers stay visible at every camera pitch/yaw, like other bio icons.
-    items.push({e:fg.e,kind:"fish",x:pr[0],y:pr[1],d:pr[2],persp:pr[3],baseH:fg.baseH,isModel:false,sprite:null,is3d:false,modelKey:null,modelHeight:1,fishGroup:true,fishClass:fg.cls,fishCount:fg.count,fishInfo:fg.info});
-  }
+  layoutFish(fishMarkers);
   // Draw all 2D models (trees, flowers, buildings, furniture) first, then
   // creature bubbles/icons, so plant/object models can never cover them.
   items.sort((a,b)=>{
@@ -4387,7 +4436,7 @@ function renderMap(){
   });
   for(const it of items){
     const {e,kind,x,y}=it;
-    if(it.fishGroup){
+    if(it.fishInfo){
       ectx=entityCtx;
       drawFishGroup(it,order++);
       continue;
@@ -4561,25 +4610,12 @@ const BIO_STAR_DEFS=[["1","1星"],["2","2星"],["3","3星"],["rainbow","炫彩"]
 const BIO_QUALITY_DEFS=[["white","白"],["purple","紫"],["gold","金"]];
 function bioItemsForCount(){
   // One logical fish group (including a 5-entity small school) counts once.
-  const out=[]; const firstGuid=new Set(); const fishSeen=new Set();
-  for(const fg of (state.fishGroups||[])){
-    const g=(fg.shadow_guids||[])[0];
-    if(g) firstGuid.add(String(g));
-  }
+  const out=[];
   for(const e of (state.data&&state.data.entities)||[]){
     if(isHiddenEntity(e)) continue;
     if(state.contained && state.contained.has(e.guid)) continue;
     const k=kindOf(e); if(!BIO_KINDS.has(k)) continue;
-    if(k==="fish"){
-      const fi=state.fishInfoByGuid && state.fishInfoByGuid.get(e.guid);
-      const first=fi && fi.shadow_guids && fi.shadow_guids[0];
-      if(first && String(first)!==String(e.guid)) continue;
-      if(!first){
-        const fk=fishShadowGroupKey(e);
-        if(fk && fishSeen.has(fk)) continue;
-        if(fk) fishSeen.add(fk);
-      }
-    }
+    if(k==="fish" && !fishRepresentative(e)) continue;
     out.push(e);
   }
   return out;
@@ -4611,7 +4647,7 @@ function renderBioControls(){
     const b=document.createElement("button"); b.type="button"; b.className="bio-chip "+(active?"active":"off");
     b.disabled=!!disabled; b.textContent=label;
     if(count!=null){ const n=document.createElement("span"); n.className="bio-n"; n.textContent=String(count); b.append(n); }
-    b.addEventListener("click",onclick);
+    b.addEventListener("click",()=>{ state.noticeFish=null; onclick(); renderNotices(); });
     host.append(b);
   };
   typeHost.replaceChildren();
@@ -4679,11 +4715,12 @@ function renderBioControls(){
   if(hintEl) hintEl.textContent=hint;
 }
 function resetBioFilters(){
+  state.noticeFish=null;
   state.bioTypes=new Set(["insect","fish","coast"]);
   state.bioStars=new Set(["1","2","3","rainbow"]); state.bioQualities=new Set(["white","purple","gold"]); state.bioUncollectedOnly=false; state.bioStarUncollectedOnly=false;
   state.altHideQuality=false; state.altHideRainbow=false; state.altHideUncollected=false;
   saveAltMode();
-  renderBioControls(); if(state.data) renderMap();
+  renderBioControls(); if(state.data){ renderMap(); renderNotices(); }
 }
 $("bioReset").addEventListener("click", resetBioFilters);
 (function initPlayerPrivacy(){
@@ -4850,7 +4887,7 @@ function renderDetail(){
 }
 const HARVEST_KINDS=new Set(["tree","mineral","crop","flower","mushroom","grass","bush"]);
 const NO_DETAIL_KINDS=new Set(["fish","reef","reefhole","flower","grass","bush","furniture","gameplay","building"]);
-function qualityLabel(q){ return q==="gold"?"金色品质":q==="purple"?"紫色品质":"白色品质"; }
+function qualityLabel(q){ return q==="gold"?"金色品质":q==="purple"?"紫色品质":q==="white"?"白色品质":"品质未知"; }
 function starText(n){ const k=Number(n)||0; if(k<=0) return "未知"; return "★".repeat(Math.max(1,Math.min(4,Math.round(k)))); }
 function showTip(guid, x, y, el){
   const tip=el||$("tip"), d=state.data||{}, p=d.player||{};
@@ -4941,6 +4978,10 @@ function showTip(guid, x, y, el){
   let left=x+16, top=y+16;
   if(left+w>window.innerWidth-8) left=x-w-16;
   if(top+h>window.innerHeight-8) top=y-h-16;
+  if(fishInfo && el){
+    left=x-w/2;
+    top=y-h>=68 ? y-h : (state.hits.find(hit=>hit.guid===guid)?.y1??y)+8;
+  }
   tip.style.left=Math.max(8, Math.min(window.innerWidth-w-8, left))+"px";
   tip.style.top=Math.max(8, Math.min(window.innerHeight-h-8, top))+"px";
 }
@@ -4986,28 +5027,29 @@ function currentMapKey(d){
   return k;
 }
 function noticeEntries(d){
-  const out=[], seen=new Set();
+  const seen=new Map();
   for(const e of (d&&d.entities)||[]){
     if(!e || !e.grid_xy) continue;
     if(state.contained && state.contained.has(e.guid)) continue;
     const k=kindOf(e);
     if(k!=="insect" && k!=="beach" && k!=="fish") continue;
     const fi=k==="fish" ? (state.fishInfoByGuid && state.fishInfoByGuid.get(e.guid)) : null;
-    if(k==="fish" && !fi) continue;
+    if(k==="fish" && (!fi?.fish_config || !fishRepresentative(e))) continue;
     const unc=bioUncollected(e), rb=bioIsRainbow(e), star=bioStarUncollected(e);
     if(!unc && !rb && !star) continue;
     const cfg=String(k==="fish" ? fi.fish_config : (e.config_id??""));
     const key=cfg+"|"+(k==="fish" ? (rb?"rainbow":"normal") : "land");
-    if(seen.has(key)) continue;
-    seen.add(key);
-    out.push({e,unc,rb,star,fi});
+    const prior=seen.get(key);
+    if(!prior || (fi && !bioPass(prior.e) && bioPass(e))) seen.set(key,{e,unc,rb,star,fi});
   }
-  return out;
+  return [...seen.values()];
 }
 function focusNoticeEntity(guid){
   const e=state.byGuid && state.byGuid.get(guid);
   if(!e || !e.grid_xy) return;
   state.selected=guid;
+  // Reveal only this target until deselection or the next filter change.
+  state.noticeFish=kindOf(e)==="fish" ? guid : null;
   state.extent="main";
   const sel=$("extentSelect"); if(sel) sel.value="main";
   const ot=$("orthoToggle"); if(ot){ ot.disabled=false; ot.checked=false; }
@@ -5029,14 +5071,16 @@ function renderNotices(){
   if(!d){ panel.hidden=true; return; }
   const entries=noticeEntries(d);
   panel.hidden=entries.length===0;
+  list.replaceChildren();
   if(!entries.length) return;
   list.hidden=state.noticesCollapsed;
   toggle.textContent=state.noticesCollapsed ? `展开全部 (${entries.length})` : "全部折叠";
-  list.replaceChildren();
   for(const {e,unc,rb,star,fi} of entries){
     const card=document.createElement("div"); card.className="notice";
     card.tabIndex=0; card.setAttribute("role","button"); card.title="点击聚焦该生物";
-    card.addEventListener("click", ()=>focusNoticeEntity(e.guid));
+    // Re-rendering removes the clicked node before the document handler
+    // checks closest("#noticePanel"), which would immediately unpin it.
+    card.addEventListener("click", ev=>{ ev.stopPropagation(); focusNoticeEntity(e.guid); });
     card.addEventListener("keydown", ev=>{ if(ev.key==="Enter" || ev.key===" "){ ev.preventDefault(); focusNoticeEntity(e.guid); } });
     const art=document.createElement("div"); art.className="notice-art";
     const k=kindOf(e);
@@ -5078,35 +5122,38 @@ function renderRainbowBanner(){
     el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
   }
 }
+// Capture and terrain responses can arrive in either order. Always filter
+// from the full current frame so a stale boundary cannot remove new arrivals
+// for good. The weak key lets the frame go as soon as it is replaced.
+const frameEntities=new WeakMap();
+function insideIslandMargin(e,b){
+  const g=e && e.grid_xy;
+  if(!g || g[0]==null || g[1]==null) return true;
+  return g[0]>=b[0]-20 && g[0]<=b[2]+20 && g[1]>=b[1]-20 && g[1]<=b[3]+20;
+}
 function filterOutOfIslandEntities(d){
   // The live table can contain event staging entities far outside the current
   // island (Star Friend / Star Santa). They are not part of the map, and
   // should not appear as stray "玩法设施" markers in empty ocean.
   const b=state.meta && state.meta.island_bounds;
-  if(!Array.isArray(b) || b.length<4) return 0;
-  const margin=20;
-  const before=d.entities ? d.entities.length : 0;
-  d.entities=(d.entities||[]).filter(e=>{
-    const g=e && e.grid_xy;
-    if(!g || g[0]==null || g[1]==null) return true;
-    return g[0]>=b[0]-margin && g[0]<=b[2]+margin && g[1]>=b[1]-margin && g[1]<=b[3]+margin;
-  });
-  return before-d.entities.length;
+  if(!frameEntities.has(d)) frameEntities.set(d,d.entities||[]);
+  const all=frameEntities.get(d);
+  d.entities=Array.isArray(b) && b.length>=4 ? all.filter(e=>insideIslandMargin(e,b)) : all;
+  return all.length-d.entities.length;
 }
-function render(){
+function render(newIsland=false){
   if(!state.data) return;
   const d=state.data, p=d.player||{}, s=d.summary||{}, t=d.timing||{};
   mergeSnowmanParts(d);
   const removedOutOfIsland=filterOutOfIslandEntities(d);
   state.byGuid=new Map((d.entities||[]).map(e=>[e.guid,e]));
-  state.fishGroups=d.fish_groups||[];
-  state.fishInfoByGuid=new Map();
-  for(const fg of state.fishGroups){
-    for(const g of (fg.shadow_guids||[])) if(!state.fishInfoByGuid.has(g)) state.fishInfoByGuid.set(g,fg);
-  }
   const containedInfo=computeContained(d.entities||[]);
   state.contained=containedInfo.set;
   state.containerContents=containedInfo.contents;
+  indexFish(d);
+  if(newIsland){
+    for(const k of Object.keys(kindCountsFrom(d))) if(!HIDDEN_BY_DEFAULT.has(k)) state.enabled.add(k);
+  }
   state.playerDirectory=d.players||{};
   const when=d.captured_at ? new Date(d.captured_at) : null;
   const time=when ? when.toLocaleString("zh-CN",{hour12:false}) : "—";
@@ -5453,23 +5500,25 @@ function applyTerrainMeta(meta){
   const mapId=String(meta.map_id || ((meta.grid_region||[]).join(",")+"|"+(meta.island_bounds||[]).join(",")));
   const firstMap=state.mapId==null;
   const mapChanged=!firstMap && state.mapId!==mapId;
+  const boundsChanged=String(state.meta?.island_bounds)!==String(meta.island_bounds);
+  const previousNames=state.terrainId===id && !mapChanged && !boundsChanged ? state.fishGroups.map(fishDisplayName) : null;
   state.mapId=mapId;
   state.meta=meta; state.names=meta.names||{}; state.namesByConfig=meta.names_by_config||{};
   state.officialNamesByConfig=meta.official_names_by_config||{}; state.officialNamesByStem=meta.official_names_by_stem||{};
-  if(state.terrainId === id && !mapChanged){ return; }
-  state.terrainId=id;
-  decodeTerrain(meta);
-  if(mapChanged || firstMap){
-    state.selected=null;
-    if(state.data){
-      const counts=kindCountsFrom(state.data);
-      Object.keys(counts).forEach(k=>{ if(!HIDDEN_BY_DEFAULT.has(k)) state.enabled.add(k); });
+  if(previousNames){
+    if(previousNames.some((name,i)=>name!==fishDisplayName(state.fishGroups[i]))){
+      renderBioControls(); renderMap(); renderNotices(); renderRainbowBanner(); renderDetail();
     }
+    return;
   }
+  state.terrainId=id;
+  state.mapKey=null;
+  decodeTerrain(meta);
+  if(mapChanged || firstMap) state.selected=null;
   if(VW){
     if(mapChanged || firstMap) fitForExtent();
     terrainKey=""; drawTerrain(true);
-    if(state.data) render();
+    if(state.data) render(mapChanged || firstMap);
   }
 }
 function initIcons(){
@@ -5496,11 +5545,11 @@ function initStars(){
 function initQuality(){
   fetch("/api/quality?ts="+Date.now(), {cache:"no-store"})
     .then(r=>r.ok?r.json():null)
-    .then(m=>{ if(m){ state.qualityByName=m; if(state.data){ renderMap(); renderNotices(); } } })
+    .then(m=>{ if(m){ state.qualityByName=m; if(state.data){ renderBioControls(); renderMap(); renderNotices(); renderDetail(); } } })
     .catch(()=>{});
   fetch("/api/quality-config?ts="+Date.now(), {cache:"no-store"})
     .then(r=>r.ok?r.json():null)
-    .then(m=>{ if(m){ state.qualityByConfig=m; if(state.data){ renderMap(); renderNotices(); } } })
+    .then(m=>{ if(m){ state.qualityByConfig=m; if(state.data){ renderBioControls(); renderMap(); renderNotices(); renderDetail(); } } })
     .catch(()=>{});
 }
 function updateMonitorUI(){
@@ -5551,6 +5600,8 @@ function applySnapshot(data, refit=false){
   }
   mergeSnowmanParts(data);
   state.data=data; state.lastFrame=data.frame;
+  // Species and school membership can change without a position change.
+  state.mapKey=null;
   if(first || refit){
     fitForExtent();
     terrainKey="";
