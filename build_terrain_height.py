@@ -52,6 +52,22 @@ def dominant(types):
     return max(range(6), key=lambda k: (counts[k], prio[k]))
 
 
+def _optional_layer(saved, key, width, height):
+    # A probe with a tile entry lists exactly the layers of this capture.
+    # Stale files can have the right byte length even on a different map.
+    if "tile" in saved:
+        desc = saved.get(key) or {}
+        if not isinstance(desc, dict) or (desc.get("width"), desc.get("height"), desc.get("stride")) != (width, height, 2):
+            return None
+    path = os.path.join(LIVE, key + "-array.bin")
+    try:
+        if os.path.getsize(path) == width * height * 2:
+            return np.fromfile(path, dtype=np.uint8).reshape(height, width, 2)
+    except (FileNotFoundError, ValueError):
+        pass
+    return None
+
+
 def main():
     probe = {}
     try:
@@ -73,9 +89,7 @@ def main():
     tile = np.fromfile(os.path.join(LIVE, "tile-array.bin"), dtype=np.uint8).reshape(tile_h, tile_w, 9)
     hm = np.fromfile(os.path.join(LIVE, "heightmap-levels.bin"), dtype=np.uint8).reshape(tile_h + 1, tile_w + 1, 2)
     vertex_height = hm[:, :, 0]
-    ov_path = os.path.join(LIVE, "overlay-array.bin")
-    overlay = (np.fromfile(ov_path, dtype=np.uint16).reshape(tile_h, tile_w)
-               if os.path.exists(ov_path) else np.zeros((tile_h, tile_w), dtype=np.uint16))
+    overlay = _optional_layer(saved, "overlay", tile_w, tile_h)
 
     # The map can be any player's map: derive the rendered region from the
     # non-sea cells of the current TGrid instead of fixed home-map coordinates.
@@ -98,14 +112,9 @@ def main():
     # Ground material/decal layer: 2 bytes/cell (low byte = surface material,
     # high byte = variant/direction). Captured from TGrid; see ground-material
     # experiment (0 grass, 5 light dirt, 9 asphalt, 13 dark dirt).
-    material_path = os.path.join(LIVE, "material-array.bin")
-    material_arr = np.zeros((H, W, 2), dtype=np.uint8)
-    try:
-        if os.path.exists(material_path):
-            mat = np.fromfile(material_path, dtype=np.uint8).reshape(tile_h, tile_w, 2)
-            material_arr = mat[YMIN:YMAX + 1, XMIN:XMAX + 1].copy()
-    except (OSError, ValueError):
-        pass
+    mat = _optional_layer(saved, "material", tile_w, tile_h)
+    material_arr = (mat[YMIN:YMAX + 1, XMIN:XMAX + 1] if mat is not None
+                    else np.zeros((H, W, 2), dtype=np.uint8))
     overlay_arr = np.zeros((H, W), dtype=np.uint8)
     for iy in range(YMIN, YMAX + 1):
         for ix in range(XMIN, XMAX + 1):
@@ -125,8 +134,7 @@ def main():
             # TGrid overlay 16-bit cells: high byte 0x80 is the base grass layer;
             # low-byte-only cells (high byte 0, low byte nonzero) are the ground
             # overlay layer (dirt paths/patches). Keep that as a 1-byte mask.
-            ov = int(overlay[iy, ix])
-            if (ov & 0xFF00) == 0 and (ov & 0xFF) != 0:
+            if overlay is not None and overlay[iy, ix, 1] == 0 and overlay[iy, ix, 0] != 0:
                 overlay_arr[iy - YMIN, ix - XMIN] = 1
             if dom == 0:
                 color = HEIGHT_COLORS[min(h, len(HEIGHT_COLORS) - 1)]
@@ -144,7 +152,8 @@ def main():
 
     terrain_path = os.path.join(STATE, "terrain.json")
     try:
-        meta = json.load(open(terrain_path, encoding="utf8"))
+        with open(terrain_path, encoding="utf8") as f:
+            meta = json.load(f)
     except (OSError, ValueError):
         # A clean distribution intentionally ships no terrain cache, so the
         # first map build must be able to create terrain.json from scratch.
@@ -190,7 +199,11 @@ def main():
     meta["ground_materials"] = {"0": "default_grass_or_beach", "5": "light_dirt_road",
                                  "9": "asphalt", "13": "dark_dirt_road"}
     meta.pop("grid_levels_b64", None)
-    digest = hashlib.sha1(types_arr.tobytes() + heights_arr.tobytes() + overlay_arr.tobytes() + material_arr.tobytes()).hexdigest()[:16]
+    # The same cropped bitmap can move to a new world location.
+    signature = hashlib.sha1(json.dumps(meta["grid_region"]).encode("ascii"))
+    for layer in (types_arr, heights_arr, overlay_arr, material_arr):
+        signature.update(layer.tobytes())
+    digest = signature.hexdigest()[:16]
     meta["terrain_id"] = digest
     meta["terrain_built_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     meta["height_unit"] = HEIGHT_UNIT
