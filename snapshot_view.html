@@ -533,7 +533,7 @@
       <div class="brand">
         <svg class="brand-ico" viewBox="0 0 64 58" aria-hidden="true"><use href="#ui-brand"/></svg>
         <div>
-          <h1>星布谷地 · 资源地图<span class="title-version" id="appTitleVersion">v1.1.1</span></h1>
+          <h1>星布谷地 · 资源地图<span class="title-version" id="appTitleVersion">v1.1.2</span></h1>
           <p class="sub" id="subtitle">北京时间 — | — 个有效实体 | — 个有效生物</p>
         </div>
       </div>
@@ -644,7 +644,7 @@
         <div>
           <div class="announce-kicker">使用前请阅读</div>
           <h2 id="announceTitle">星布谷地 · 资源地图</h2>
-          <div class="announce-meta"><span class="announce-version" id="announceVersion">v1.1.1</span><span>本地快照版</span></div>
+          <div class="announce-meta"><span class="announce-version" id="announceVersion">v1.1.2</span><span>本地快照版</span></div>
         </div>
       </div>
       <div class="announce-body">
@@ -689,7 +689,7 @@
   <script src="/map-assets/road-palette.js"></script>
 <script src="/map-assets/vendor/three.min.js"></script>
   <script>
-const APP_VERSION="v1.1.1";
+const APP_VERSION="v1.1.2";
 const GITHUB_URL="https://github.com/WeskNissenFOX/petitplanet-resource-map";
 const KIND_ICON = { tree:"ic-tree", bush:"ic-bush", grass:"ic-grass", flower:"ic-flower", crop:"ic-crop", mushroom:"ic-mushroom", seaplant:"ic-seaplant", coral:"ic-seaplant", duckweed:"ic-duckweed", reef:"ic-reef", reefhole:"ic-reef-hole", shell:"ic-shell", mineral:"ic-ore", item:"ic-item", collectible:"ic-collectible", facility:"ic-gameplay", snowball:"ic-snowball", snowman:"ic-snowman", soilpile:"ic-soilpile", fish:"ic-fish", insect:"ic-insect", beach:"ic-beach", creature:"ic-creature", building:"ic-building", furniture:"ic-furniture", chest:"ic-chest", signpost:"ic-signpost", gameplay:"ic-gameplay", boat:"ic-boat", npc:"ic-npc", otherplayer:"ic-player", scene:"ic-scene", mesh:"ic-mesh", other:"ic-other", unknown:"ic-other", player:"ic-player" };
 const KIND_LABEL = { tree:"树木", bush:"灌木", grass:"草丛", flower:"花卉", crop:"农作物", mushroom:"菌类", seaplant:"海生植物", coral:"海底珊瑚", duckweed:"浮水植物", reef:"大礁石", reefhole:"礁石洞", shell:"贝壳", mineral:"矿物", item:"物品", collectible:"收集物", facility:"设施", fish:"鱼类", insect:"昆虫", beach:"海滩生物", creature:"其他生物", building:"建筑", furniture:"家具", chest:"箱子", gameplay:"玩法设施", boat:"船只", npc:"NPC/角色", otherplayer:"其他玩家", scene:"场景", mesh:"模型", other:"其他", unknown:"未知", player:"玩家" };
@@ -4122,38 +4122,26 @@ const fishLabelSlots=(()=>{
   return offsets;
 })();
 function layoutFish(markers){
-  const overlaps=(a,b,x=a.x,y=a.y)=>Math.abs(x-b.x)<a.half+b.half+3 &&
-    y-a.up<b.y+b.down+3 && y+a.down>b.y-b.up-3;
-  const fixed=[], moving=[];
+  // Fish icons stay at their true projected positions. Only icons whose
+  // displayed footprints are stacked exactly on one another are separated;
+  // ordinary partial overlap is intentionally allowed.
+  const groups=[];
   for(const a of markers){
-    (markers.some(b=>a!==b && overlaps(a,b)) ? moving : fixed).push(a);
+    let g=groups.find(g=>Math.abs(g[0].x-a.x)<0.5 && Math.abs(g[0].y-a.y)<0.5);
+    if(g) g.push(a); else groups.push([a]);
   }
-  if(!moving.length) return;
-  moving.sort((a,b)=>a.x-b.x || a.y-b.y || String(a.e.guid).localeCompare(String(b.e.guid)));
-  const anchors=moving.map(m=>[m.x,m.y]);
-  const g=entityCtx;
-  g.save();
-  for(const a of moving){
-    // Reserve isolated icons and true positions before placing a cluster.
-    const keepClear=mapArea && a.x<=mapArea.right && a.y>=mapArea.top && a.y<=mapArea.bottom;
-    for(const [dx,dy] of fishLabelSlots){
-      const x=a.x+Math.sign(dx)*(a.half+10+(Math.abs(dx)-1)*(a.half+3));
-      const y=a.y+Math.sign(dy)*((dy>0?a.up:a.down)+10+(Math.abs(dy)-1)*((a.up+a.down)/2+3));
-      if(x-a.half<0 || x+a.half>VW || y-a.up<0 || y+a.down>VH) continue;
-      if(keepClear && (x+a.half>mapArea.right-3 || y-a.up<mapArea.top+3 || y+a.down>mapArea.bottom-3)) continue;
-      if(fixed.some(b=>overlaps(a,b,x,y))) continue;
-      if(anchors.some(([ax,ay])=>Math.abs(ax-x)<a.half+3 && ay>y-a.up-3 && ay<y+a.down+3)) continue;
-      g.beginPath(); g.moveTo(a.x,a.y); g.lineTo(x,y);
-      g.strokeStyle="#fff8e7"; g.lineWidth=3; g.stroke();
-      g.strokeStyle="#245e70"; g.lineWidth=1.3; g.stroke();
-      g.beginPath(); g.arc(a.x,a.y,2.7,0,Math.PI*2);
-      g.fillStyle="#245e70"; g.fill(); g.strokeStyle="#fff8e7"; g.stroke();
-      a.x=x; a.y=y;
-      break;
+  const offsets=[[0,0],[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1],[2,0],[-2,0],[0,2],[0,-2]];
+  for(const g of groups){
+    if(g.length<2) continue;
+    g.sort((a,b)=>String(a.e?.guid??"").localeCompare(String(b.e?.guid??"")));
+    const hx=Math.max(...g.map(a=>a.half));
+    const hy=Math.max(...g.map(a=>(a.up+a.down)/2));
+    for(let i=1;i<g.length;i++){
+      const [ox,oy]=offsets[Math.min(i,offsets.length-1)];
+      g[i].x += ox*hx;
+      g[i].y += oy*hy;
     }
-    fixed.push(a);
   }
-  g.restore();
 }
 function drawFishGroup(it,order){
   const {fishInfo:finfo,img,w,h,star,sr,s,x,y}=it;

@@ -116,7 +116,7 @@ namespace ResourceMapLauncher
             InitializeComponent();
             WindowFrame.AddRoundedFrame(this, Root, "E_D9C7A5");
             _root = FindRoot();
-            AppendLog("启动器启动 root=" + _root + " version=v1.1.1");
+            AppendLog("启动器启动 root=" + _root + " version=v1.1.2");
             _gameProfile = ReadGameProfile();
             ApplyGameProfileUI();
             _profileReady = true;

@@ -1,6 +1,6 @@
-# 星布谷地资源地图 · v1.1.1
+# 星布谷地资源地图 · v1.1.2
 
-[![Release](https://img.shields.io/badge/Release-v1.1.1-blue?style=flat-square)](https://github.com/WeskNissenFOX/petitplanet-resource-map/releases/tag/v1.1.1)
+[![Release](https://img.shields.io/badge/Release-v1.1.2-blue?style=flat-square)](https://github.com/WeskNissenFOX/petitplanet-resource-map/releases/tag/v1.1.2)
 [![Downloads](https://img.shields.io/github/downloads/WeskNissenFOX/petitplanet-resource-map/total?style=flat-square&label=Downloads&color=blue)](https://github.com/WeskNissenFOX/petitplanet-resource-map/releases)
 [![Stars](https://img.shields.io/github/stars/WeskNissenFOX/petitplanet-resource-map?style=flat-square&label=Stars&color=blue)](https://github.com/WeskNissenFOX/petitplanet-resource-map/stargazers)
 [![Forks](https://img.shields.io/github/forks/WeskNissenFOX/petitplanet-resource-map?style=flat-square&label=Forks)](https://github.com/WeskNissenFOX/petitplanet-resource-map/forks)
@@ -19,15 +19,28 @@
 
 虽然本工具不注入 DLL、不主动写入游戏内存、不修改游戏文件，但仍可能违反游戏用户协议或触发反作弊机制，存在账号封禁风险。目前无法保证使用安全性。
 
+> **第三方自动化工具风险提示**：今日 MaaPetit 项目部分用户，与其它自动化项目，因游戏官方对自动化脚本工具的处理而收到警告邮件，与本项目工具无关。但使用前仍需注意，在游玩时使用由第三方开发的软件会对您的账号安全带来风险和影响，请您自行分辨风险。
+
+## 网络行为与隐私说明
+
+- 本软件只在本地 `127.0.0.1` 提供地图页面和接口，不上传遥测数据，不批量扫描其他进程，也不收集或上传其他进程的代码、结构或特征信息。
+- 启动器只在检查更新时读取固定地址中的 `update.json` 或版本信息：GitHub、jsDelivr、`raw.githubusercontent.com`，以及本项目私有的更新域名。
+- `840746612.xyz` 与 `dl.840746612.xyz` **仅用于云更新通知**：域名由项目作者私人持有，更新清单托管/代理在 Cloudflare 上，目的是让国内用户在无法直连 GitHub 时也能拉取更新信息。该域名只提供更新元数据，不代理 ZIP 下载，也不接收或上传用户本地数据。
+- 游戏进程识别仅用于 `PetitPlanet` 的本地 PSS 快照；本软件不会批量枚举或分析其他进程。
+
 ## 下载
 
-- [GitHub Release](https://github.com/WeskNissenFOX/petitplanet-resource-map/releases/tag/v1.1.1) 附件：`PetitPlanet-Resource-Map-v1.1.1-windows-x64.zip`
-- 蓝奏云备用：https://wwapd.lanzn.com/ir3Qx4kjpbbg 密码：`6quz`
-- 蓝奏云文件应与 GitHub Release 附件一致；如不一致，请使用 GitHub Release。
-- SHA256：`5b99c50d6c0082800cbafda9ef8d1fa9940a3392c454cd6875503ff56a5af11c`
-- 完整包大小约 48.5 MB。
+- [GitHub Release](https://github.com/WeskNissenFOX/petitplanet-resource-map/releases/tag/v1.1.2) 附件（玩家完整包）：`PetitPlanet-Resource-Map-v1.1.2-windows-x64.zip`
+- 源码包（按 v1.1.0 规则，不能直接覆盖运行）：`PetitPlanet-Resource-Map-v1.1.2-source.zip`
+- 蓝奏云备用：https://wwapd.lanzn.com/imfx44kmmihe 密码：`5521`
+- 蓝奏云文件应与 GitHub Release 完整包附件一致；如不一致，请使用 GitHub Release。
+- 完整包 SHA256：`2e5f82a3bc285fafd6e852a6fdbe15b79a48e20527d94aef3c372798224c02da`
+- 源码包 SHA256：`233d23330531ac53a2a7fbbf583db46b0e9dd37342bf37c711cec99db83a7746`
+- 完整包约 48.5 MB；源码包约 36.5 MB。
 
-> **本次为作者手动授权的 v1.1.1 完整包**：保留 EXE、Python 运行时、HTML/控件布局、启动器和完整模型；不适用 v1.1.0 起“仅源码/接口”的发布方式。
+> **本次为作者手动授权的 v1.1.2 完整包**：保留 EXE、Python 运行时、HTML/控件布局、启动器和完整模型；不适用 v1.1.0 起“仅源码/接口”的发布方式。
+>
+> 1.1.1 玩家升级请下载**玩家完整包**；`-source.zip` 是供开发者的源码包，按 v1.1.0 规则不包含 EXE、运行时和 HTML，不能直接覆盖 1.1.1 后运行。
 >
 > **本包不提供任何游戏原生图标，也不提供降低画质的游戏原生图标。** 推荐优先从当前游戏资源自行提取图标；v1.0.6.3 的图标仅作临时备用，旧版复制可能存在缺图标、错图标或映射过时的问题。未补齐时，部分图标会回退为矢量图形或空图标。
 
@@ -48,7 +61,7 @@ PetitPlanet-Resource-Map-v1.0.6.3-windows-x64.zip
 
 ## 快速开始
 
-1. 解压 `PetitPlanet-Resource-Map-v1.1.1-windows-x64.zip`。
+1. 解压 `PetitPlanet-Resource-Map-v1.1.2-windows-x64.zip`。
 2. 需要图标时，优先从当前游戏资源提取；v1.0.6.3 的 `icons/` 仅作临时备用。
 3. 运行 `PetitPlanetMap.exe`。
 4. 按启动器提示确认风险并启动服务。
@@ -56,15 +69,15 @@ PetitPlanet-Resource-Map-v1.0.6.3-windows-x64.zip
 
 首次抓取只读取当前账号的星球数据；地形、实体和账号进度在本地重建。
 
-## v1.1.1 更新摘要
+## v1.1.2 更新摘要
 
-- 渲染器大幅重做
-- 地形地图 GPU 渲染化
-- 新增对 29 种路面的渲染支持
-- 性能与缓存进一步优化
-- 地图视角与透视重做
+- 渲染器与地形 GPU 渲染持续优化
+- 29 种路面支持与连接规则进一步修复
+- 合并 #9–#14 修复：材质缓存、图鉴账号隔离、鱼影分组、鱼类图标布局、WebGL 回退、抓取错误分类
+- 鱼类图标按原生位置固定显示，仅在完全堆叠时做半个图标的分离
+- 启动器与页面版本更新到 v1.1.2
 
-完整更新说明见 [Release v1.1.1](https://github.com/WeskNissenFOX/petitplanet-resource-map/releases/tag/v1.1.1)。
+完整更新说明见 [Release v1.1.1](https://github.com/WeskNissenFOX/petitplanet-resource-map/releases/tag/v1.1.2)。
 
 ## 功能概览
 
