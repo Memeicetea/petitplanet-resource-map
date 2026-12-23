@@ -719,6 +719,8 @@ def capture_now(refresh_terrain=False, trigger="manual"):
             _last_error += "（磁盘空间不足，请检查程序目录和临时目录所在磁盘的剩余空间。）"
         elif _last_error_category == "files":
             _last_error += "（文件读写失败，请检查目录权限、文件占用及磁盘状态。）"
+        elif _last_error_category == "not_ready":
+            _last_error = "暂未取得角色数据，请等待场景加载完成后重试。"
         elif _last_error_category == "snapshot":
             _last_error += "（创建快照失败，请核对系统错误码和诊断日志。）"
         if not isinstance(e, WorkerCaptureError):

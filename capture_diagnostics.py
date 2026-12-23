@@ -80,6 +80,8 @@ def classify_error(exc, fallback_code=None):
         category = "process_memory"
     elif "timed out" in text.lower() or "timeout" in name.lower():
         category = "timeout"
+    elif "snapshot produced no state: player not ready" in text:
+        category = "not_ready"
     elif "audit" in text.lower() or "schema" in text.lower() or "结构自检" in text:
         category = "audit"
     elif "PssCaptureSnapshot" in text:

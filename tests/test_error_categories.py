@@ -39,6 +39,7 @@ class ErrorCategoryTests(unittest.TestCase):
             (RuntimeError("[WinError 14]"), 14, "process_memory", "other"),
             (MemoryError(), None, "process_memory", "other"),
             (TimeoutError(), None, "timeout", "other"),
+            (RuntimeError("snapshot produced no state: player not ready"), None, "not_ready", "other"),
             (RuntimeError("audit failed"), None, "audit", "other"),
         ]:
             with self.subTest(error=str(exc)):
@@ -64,6 +65,8 @@ class ErrorCategoryTests(unittest.TestCase):
                 patch.object(server, "_record_capture_failure"), \
                 patch.object(server.subprocess, "Popen", side_effect=fail):
             for record, line, category, code in [
+                ({"__worker_error__": "RuntimeError: snapshot produced no state: player not ready",
+                  "__worker_category__": "not_ready"}, "", "not_ready", None),
                 ({"__worker_error__": "PermissionError: [WinError 5] denied",
                   "__worker_category__": "files", "__worker_code__": 5}, "", "files", 5),
                 ({"__worker_error__": "OSError: PssCaptureSnapshot",
@@ -82,7 +85,7 @@ class ErrorCategoryTests(unittest.TestCase):
                     self.assertEqual(server.status()["last_error_category"], category)
 
     def test_auto_pause_is_preserved(self):
-        for message in ("PssCaptureSnapshot", "PssCaptureSnapshot [WinError 5]",
+        for message in ("snapshot produced no state: player not ready", "PssCaptureSnapshot", "PssCaptureSnapshot [WinError 5]",
                         "[WinError 1450]", "[WinError 1455]", "[Errno 5] I/O"):
             info = diag.classify_error(RuntimeError(message))
             result = dict(ok=False, error=message, error_kind=info["legacy_kind"],
@@ -97,7 +100,7 @@ class ErrorCategoryTests(unittest.TestCase):
                     patch.object(server, "set_auto") as pause:
                 server._auto_loop(stop)
                 capture.assert_called_once()
-                if info["category"] == "files":
+                if info["category"] in ("files", "not_ready"):
                     pause.assert_not_called()
                     stop.wait.assert_called_once()
                 else:
