@@ -1527,11 +1527,31 @@ function buildGrassBorders(){
   if(models3D.grassMaterial) models3D.grassMaterial.depthWrite=true;
 }
 
+// A context can disappear after successful initialization. Keep the 2D
+// fallback interactive during recovery and invalidate both canvas layers.
+function watchRenderer(layer, isTerrain){
+  const canvas=layer.renderer.domElement;
+  function update(lost){
+    layer.ready=!lost && (isTerrain || !!layer.data);
+    if(isTerrain){ layer.key=""; terrainKey=""; }
+    else { layer.instancesKey=-1; layer.terrainKey=""; }
+    state.mapKey=null;
+    scheduleRedraw(true);
+  }
+  canvas.addEventListener("webglcontextlost",event=>{
+    event.preventDefault();
+    update(true);
+  });
+  canvas.addEventListener("webglcontextrestored",()=>update(false));
+  if(layer.renderer.getContext().isContextLost()) update(true);
+}
 function initModels3D(){
   if(!window.THREE) return;
   const c3d=document.getElementById("models3d");
   if(!c3d) return;
-  const renderer=new THREE.WebGLRenderer({canvas:c3d,alpha:true,antialias:true});
+  let renderer;
+  try{ renderer=new THREE.WebGLRenderer({canvas:c3d,alpha:true,antialias:true}); }
+  catch(_){ return; }
   renderer.setClearColor(0x000000,0);
   renderer.outputColorSpace=THREE.SRGBColorSpace;
   renderer.shadowMap.enabled=true;
@@ -1570,9 +1590,10 @@ function initModels3D(){
     stoneMaterial.map=tex; stoneMaterial.color.set(0xffffff); stoneMaterial.needsUpdate=true;
   });
   models3D={renderer,scene,camera,material,stationMaterial,terrainMaterial,stoneMaterial,grassMaterial,shadowCatcherMaterial,ambient,sun:dl,fill,terrainMesh:null,shadowCatcher:null,seaShadow:null,stoneMesh:null,grassMesh:null,terrainKey:"",stoneKey:"",instancesKey:-1,meshes:new Map(),data:null,ready:false,c3d,sizeKey:""};
+  watchRenderer(models3D,false);
   applyThemeLighting();
   fetch("/map-assets/models-3d.json").then(r=>r.json()).then(data=>{
-    models3D.data=data; models3D.ready=true; scheduleIconRedraw();
+    models3D.data=data; models3D.ready=!renderer.getContext().isContextLost(); scheduleIconRedraw();
   }).catch(()=>{});
 }
 
@@ -3091,7 +3112,8 @@ function initTerrainGL(){
     sun.shadow.normalBias=.03;
     scene.add(hemi,sun,sun.target);
     terrainGL={renderer,scene,camera,petitMaterial,petitWaterMaterial,seaMaterial,lineMaterial,hemi,sun,mesh:null,waterMesh:null,seaMesh:null,lines:null,atlasTex:null,key:"",sizeKey:"",ready:true};
-  applyThemeLighting();
+    watchRenderer(terrainGL,true);
+    applyThemeLighting();
   }catch(e){
     c.style.display="none";
     terrainGL=null;
