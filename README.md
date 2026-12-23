@@ -1,6 +1,11 @@
 # 星布谷地资源地图 · v1.1.1
 
-[![Release](https://img.shields.io/github/v/release/WeskNissenFOX/petitplanet-resource-map?style=flat-square&label=Release)](https://github.com/WeskNissenFOX/petitplanet-resource-map/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v1.1.1-blue?style=flat-square)](https://github.com/WeskNissenFOX/petitplanet-resource-map/releases/tag/v1.1.1)
+[![Downloads](https://img.shields.io/github/downloads/WeskNissenFOX/petitplanet-resource-map/total?style=flat-square&label=Downloads&color=blue)](https://github.com/WeskNissenFOX/petitplanet-resource-map/releases)
+[![Stars](https://img.shields.io/github/stars/WeskNissenFOX/petitplanet-resource-map?style=flat-square&label=Stars&color=blue)](https://github.com/WeskNissenFOX/petitplanet-resource-map/stargazers)
+[![Forks](https://img.shields.io/github/forks/WeskNissenFOX/petitplanet-resource-map?style=flat-square&label=Forks)](https://github.com/WeskNissenFOX/petitplanet-resource-map/forks)
+[![Issues](https://img.shields.io/github/issues/WeskNissenFOX/petitplanet-resource-map?style=flat-square&label=Issues)](https://github.com/WeskNissenFOX/petitplanet-resource-map/issues)
+[![Last commit](https://img.shields.io/github/last-commit/WeskNissenFOX/petitplanet-resource-map/main?style=flat-square&label=Last%20commit)](https://github.com/WeskNissenFOX/petitplanet-resource-map/commits/main)
 [![License](https://img.shields.io/badge/License-PolyForm_Noncommercial_1.0.0-blue?style=flat-square)](https://github.com/WeskNissenFOX/petitplanet-resource-map/blob/main/LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D4?style=flat-square&logo=windows&logoColor=white)](https://github.com/WeskNissenFOX/petitplanet-resource-map/releases/latest)
 
