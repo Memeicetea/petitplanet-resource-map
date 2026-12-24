@@ -17,6 +17,7 @@ import capture_diagnostics as diag
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(HERE, "state")
 LIVE = os.path.join(STATE, "live-latest.json")
+LAST_MAP = os.path.join(STATE, "last-map.json")
 TERRAIN = os.path.join(STATE, "terrain.json")
 TERRAIN_IDENTITY = os.path.join(STATE, "terrain_identity.json")
 STARS = os.path.join(STATE, "star_map.json")
@@ -124,11 +125,56 @@ def _assign_capture_job(proc):
         return False
 
 
+def save_last_map(data):
+    """Keep one display-only result, separate from live state and terrain reuse."""
+    with open(TERRAIN, encoding="utf-8-sig") as src:
+        meta = json.load(src)
+    if not (meta.get("grid_region") and meta.get("grid_types_b64") and
+            (meta.get("grid_heights_b64") or meta.get("grid_levels_b64"))):
+        return False
+
+    def pick(record, keys):
+        return {k: record[k] for k in keys.split() if k in record}
+
+    terrain = pick(meta, "grid_region island_bounds grid_types_b64 grid_heights_b64 "
+                         "grid_levels_b64 grid_overlay_b64 height_unit terrain_id names "
+                         "grid_material_b64 grid_material_shape ground_materials height_scale_m "
+                         "names_by_config official_names_by_config official_names_by_stem")
+    # Exclude player directories, account IDs, worker diagnostics and raw records.
+    fields = ("guid grid_xy world_xyz rotation_xyzw asset_path category config_id "
+              "hp count is_active state gadget_state color_id is_fish_king level "
+              "size_scale out_config_id is_harvested shaking_drop chopping_drop quality")
+    fish = ("shadow_config shadow_grid shadow_world shadow_guids shadow_count "
+            "fish_config size_scale star color_id rainbow is_fish_king")
+    player = data.get("player") or {}
+    entities = [pick(e, fields) for e in data["entities"]
+                if e.get("guid") != player.get("guid") and
+                e.get("category") not in ("player", "otherplayer") and
+                not (e.get("asset_path") or "").startswith("Avatar/GoodAvatar")]
+    result = {
+        "captured_at": data.get("captured_at"),
+        "player": pick(player, "grid_xy rotation_xyzw"),
+        "entities": entities,
+        "fish_groups": [pick(g, fish) for g in data.get("fish_groups") or []],
+        "summary": {"with_transform": sum(bool(e.get("grid_xy")) for e in entities)},
+    }
+    tmp = LAST_MAP + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf8") as out:
+            json.dump({"terrain": terrain, "data": result}, out,
+                      ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+        os.replace(tmp, LAST_MAP)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    return True
+
+
 def clear_all_caches():
     """Called on every Stop Service. Keep the shipped name/quality tables and
     structural diagnostics (schema-audit.json, schema-types.json,
     capture-analysis.json), remove account/map capture caches, and restore
-    terrain.json to its names-only baseline."""
+    terrain.json to its names-only baseline. Preserve the last display result."""
     global _last_ok, _last_error, _last_error_kind, _last_error_category, _last_error_code
     terrain_base = {}
     try:
@@ -678,6 +724,11 @@ def capture_now(refresh_terrain=False, trigger="manual"):
             os.replace(live_tmp, LIVE)
         except Exception:
             pass
+        try:
+            if not save_last_map(st):
+                print("[map] incomplete terrain; previous saved result retained", flush=True)
+        except Exception as exc:
+            print(f"[map] last result not saved: {exc}", flush=True)
         _last_ok = time.time()
         _last_error = ""
         _last_error_kind = ""
@@ -823,6 +874,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/api/live":
                 self._file(LIVE, "application/json; charset=utf-8")
+                return
+            if path == "/api/last-map":
+                self._file(LAST_MAP, "application/json; charset=utf-8")
                 return
             if path == "/api/terrain":
                 self._terrain()

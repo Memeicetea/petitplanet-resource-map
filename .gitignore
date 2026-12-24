@@ -24,3 +24,7 @@ __pycache__/
 
 # Formal developer-kit output
 formal/
+
+# MemeIcetea local WPF builds and installed program
+/_build/
+/PetitPlanet Map.exe

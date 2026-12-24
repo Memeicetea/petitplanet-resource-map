@@ -63,7 +63,7 @@
       <Grid>
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto"/>
-        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="*"/>
         <RowDefinition Height="Auto"/>
       </Grid.RowDefinitions>
 
@@ -83,7 +83,7 @@
         </Grid>
       </Border>
 
-      <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled">
+      <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="22,16,22,14">
           <Border CornerRadius="12" Background="{DynamicResource B_FFF3ED}" BorderBrush="{DynamicResource E_EFC8B9}" BorderThickness="1" Padding="12,9">
             <StackPanel Orientation="Horizontal">

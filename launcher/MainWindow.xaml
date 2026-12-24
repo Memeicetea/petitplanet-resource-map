@@ -4,11 +4,15 @@
         Title="星布谷地 · 资源地图 v1.1.1"
         Width="1080" Height="720"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
-        ResizeMode="NoResize" WindowStartupLocation="CenterScreen"
+        ResizeMode="CanResize" WindowStartupLocation="CenterScreen"
         Icon="pack://application:,,,/Assets/app_icon.png"
         FontFamily="Microsoft YaHei UI" UseLayoutRounding="True"
         TextOptions.TextFormattingMode="Display"
-        Loaded="Window_Loaded" Closing="Window_Closing" SizeChanged="Window_SizeChanged">
+        Loaded="Window_Loaded" Closing="Window_Closing" SizeChanged="Window_SizeChanged" StateChanged="Window_StateChanged">
+  <WindowChrome.WindowChrome>
+    <WindowChrome CaptionHeight="36" ResizeBorderThickness="6" CornerRadius="0"
+                  GlassFrameThickness="0" UseAeroCaptionButtons="False"/>
+  </WindowChrome.WindowChrome>
   <Window.Resources>
     <SolidColorBrush x:Key="Ink" Color="#3D2D1C"/>
     <SolidColorBrush x:Key="Muted" Color="#897255"/>
@@ -260,7 +264,7 @@
       </Grid.RowDefinitions>
 
       <!-- title bar -->
-      <Grid x:Name="TitleBar" Grid.Row="0" Background="{DynamicResource B_F7F0E0}" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+      <Grid x:Name="TitleBar" Grid.Row="0" Background="{DynamicResource B_F7F0E0}">
         <Grid Margin="15,0,6,0" Background="Transparent">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto"/>
@@ -276,10 +280,21 @@
               <TextBlock Text="v1.1.1" FontSize="10" Foreground="{DynamicResource T_9A825C}"/>
             </Border>
           </StackPanel>
-          <TextBlock Grid.Column="1" Text="LOCAL RESOURCE MAP" FontSize="10" Foreground="{DynamicResource T_A08A67}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-          <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Stretch">
-            <Button Style="{StaticResource TitleButtonStyle}" Click="Minimize_Click" ToolTip="最小化"><TextBlock Text="—"/></Button>
-            <Button Style="{StaticResource CloseButtonStyle}" Click="Close_Click" ToolTip="关闭"><TextBlock Text="×"/></Button>
+          <TextBlock x:Name="TitleCaption" Grid.Column="1" Text="LOCAL RESOURCE MAP" FontSize="10" Foreground="{DynamicResource T_A08A67}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
+            <Button Style="{StaticResource TitleButtonStyle}" Click="Minimize_Click" ToolTip="最小化" AutomationProperties.Name="最小化">
+              <Path Data="M0,0 H11" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2"/>
+            </Button>
+            <Button x:Name="MaximizeButton" Style="{StaticResource TitleButtonStyle}" Click="Maximize_Click"
+                    ToolTip="最大化" AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}">
+              <Grid Width="12" Height="12">
+                <Path x:Name="MaxGlyph" Data="M1,1 H11 V11 H1 Z" Stroke="{Binding Foreground, ElementName=MaximizeButton}" StrokeThickness="1.1"/>
+                <Path x:Name="RestoreGlyph" Visibility="Collapsed" Data="M1,3.5 H8.5 V11 H1 Z M3.5,3.5 V1 H11 V8.5 H8.5" Stroke="{Binding Foreground, ElementName=MaximizeButton}" StrokeThickness="1.1"/>
+              </Grid>
+            </Button>
+            <Button Style="{StaticResource CloseButtonStyle}" Click="Close_Click" ToolTip="关闭" AutomationProperties.Name="关闭">
+              <Path Data="M0,0 L10,10 M0,10 L10,0" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.3"/>
+            </Button>
           </StackPanel>
         </Grid>
         <Border BorderBrush="{DynamicResource E_E2D2B4}" BorderThickness="0,0,0,1" IsHitTestVisible="False"/>
@@ -287,13 +302,14 @@
 
       <!-- body -->
       <Grid Grid.Row="1">
+        <Grid.LayoutTransform><ScaleTransform x:Name="BodyScale"/></Grid.LayoutTransform>
         <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="390"/>
-          <ColumnDefinition Width="*"/>
+          <ColumnDefinition x:Name="HeroColumn" Width="36*"/>
+          <ColumnDefinition Width="64*"/>
         </Grid.ColumnDefinitions>
 
         <!-- left hero -->
-        <Border Grid.Column="0">
+        <Border x:Name="Hero" ClipToBounds="True" Grid.Column="0">
           <Border.Background>
             <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
               <GradientStop Color="#285642" Offset="0"/>
@@ -305,13 +321,13 @@
             <Ellipse Width="330" Height="330" Stroke="#22FFF6DE" StrokeThickness="1" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-150,-170,0"/>
             <Ellipse Width="330" Height="330" Stroke="#18FFF6DE" StrokeThickness="1" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-170,-200,0"/>
             <Ellipse Width="300" Height="300" Stroke="#18FFF6DE" StrokeThickness="1" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-180,0,0,-180"/>
-            <Grid Margin="26,22,26,20">
+            <Grid MaxWidth="560" Margin="26,22,26,20">
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
+                <RowDefinition Height="14"/>
                 <RowDefinition Height="Auto"/>
               </Grid.RowDefinitions>
 
@@ -330,7 +346,8 @@
               </TextBlock>
               <TextBlock Grid.Row="2" Text="外部只读快照，自动识别当前星球与账号。树、矿石、鱼群、建筑与玩家，都在这张只属于你的地图里。" FontSize="12.5" Foreground="{DynamicResource T_CBD8BF}" TextWrapping="Wrap" LineHeight="21" MaxWidth="330" HorizontalAlignment="Left"/>
 
-              <Border Grid.Row="3" Margin="0,16,0,0" Width="338" Height="238" CornerRadius="16" HorizontalAlignment="Left" BorderBrush="#44FFF5DC" BorderThickness="1" Background="{DynamicResource B_1F5A63}" ClipToBounds="True">
+              <Viewbox Grid.Row="3" Margin="0,16,0,0" Stretch="Uniform">
+              <Border Width="352" Height="258" CornerRadius="16" BorderBrush="#44FFF5DC" BorderThickness="1" Background="{DynamicResource B_1F5A63}" ClipToBounds="True">
                 <Border.Effect>
                   <DropShadowEffect Color="#000000" BlurRadius="24" ShadowDepth="6" Opacity="0.22"/>
                 </Border.Effect>
@@ -340,6 +357,7 @@
                   </Rectangle.Fill>
                 </Rectangle>
               </Border>
+              </Viewbox>
 
               <Grid Grid.Row="5">
                 <Grid.ColumnDefinitions>
@@ -357,7 +375,14 @@
         </Border>
 
         <!-- right panel -->
-        <Grid Grid.Column="1" Margin="26,20,28,16" Background="{DynamicResource B_FFFCF6}">
+        <Grid x:Name="ConsolePanel" MaxWidth="900" Grid.Column="1" Margin="26,20,28,16" Background="{DynamicResource B_FFFCF6}">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
+          <ScrollViewer x:Name="ConsoleScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                        PanningMode="VerticalOnly" Focusable="False">
+          <Grid>
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -365,7 +390,7 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
+
             <RowDefinition Height="Auto"/>
           </Grid.RowDefinitions>
 
@@ -397,9 +422,6 @@
 
           <!-- service card -->
           <Border Grid.Row="1" Margin="0,14,0,0" CornerRadius="16" Background="{DynamicResource B_FFFDF7}" BorderBrush="{DynamicResource E_E8D8BA}" BorderThickness="1" Padding="15,14,15,12">
-            <Border.Effect>
-              <DropShadowEffect Color="#725730" BlurRadius="18" ShadowDepth="4" Opacity="0.08"/>
-            </Border.Effect>
             <StackPanel>
               <Grid>
                 <Grid.ColumnDefinitions>
@@ -422,7 +444,7 @@
                   <Path x:Name="PrimaryIconPlay" Data="M5,3 L19,12 L5,21 Z" Fill="#FFFDF4" Width="13" Height="13" Stretch="Uniform" Margin="8,0,0,0" VerticalAlignment="Center"/>
                 </StackPanel>
               </Button>
-              <TextBlock x:Name="ServiceHint" Text="点击后使用默认浏览器打开地图；关闭网页不会停止后台服务。" FontSize="10.5" Foreground="{DynamicResource T_9B845F}" Margin="0,8,0,0"/>
+              <TextBlock TextWrapping="Wrap" x:Name="ServiceHint" Text="点击后使用默认浏览器打开地图；关闭网页不会停止后台服务。" FontSize="10.5" Foreground="{DynamicResource T_9B845F}" Margin="0,8,0,0"/>
             </StackPanel>
           </Border>
 
@@ -449,7 +471,7 @@
                   <Ellipse x:Name="GameDot" Width="6" Height="6" Fill="#8C7D62" VerticalAlignment="Center"/>
                   <TextBlock x:Name="GameTitle" Text="正在检测游戏…" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource T_4C3A24}" Margin="6,0,0,0"/>
                 </StackPanel>
-                <TextBlock x:Name="GameSub" Text="等待检测 PetitPlanet.exe" FontSize="10" Foreground="{DynamicResource T_9A825D}" Margin="0,2,0,0"/>
+                <TextBlock TextWrapping="Wrap" x:Name="GameSub" Text="等待检测 PetitPlanet.exe" FontSize="10" Foreground="{DynamicResource T_9A825D}" Margin="0,2,0,0"/>
               </StackPanel>
               <Button Grid.Column="2" Style="{StaticResource RetryButtonStyle}" Click="RetryGame_Click" Content="重新检测" VerticalAlignment="Center"/>
             </Grid>
@@ -514,7 +536,7 @@
 
           <!-- first use / other planet note -->
           <Border Grid.Row="5" Margin="0,10,0,0" CornerRadius="13" Background="{DynamicResource B_FAF4E5}" BorderBrush="{DynamicResource E_DFCBA7}" BorderThickness="1" Padding="10,8">
-            <StackPanel Orientation="Horizontal">
+            <DockPanel>
               <Border Width="29" Height="29" CornerRadius="9" Background="{DynamicResource B_E9DFC5}" BorderBrush="{DynamicResource E_DDCBA9}" BorderThickness="1" VerticalAlignment="Center">
                 <Viewbox Width="18" Height="18">
                   <Canvas Width="24" Height="24">
@@ -525,30 +547,32 @@
                 </Viewbox>
               </Border>
               <StackPanel Margin="10,0,0,0">
-                <TextBlock Text="第一次打开地图时，点击“单次抓取”；也支持前往其他玩家星球" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource T_5A452B}"/>
-                <TextBlock Text="自动识别 PID / UID 并重建当前星球；进入其他玩家星球后重新抓取即可重建该星球。" FontSize="9.5" Foreground="{DynamicResource T_9B845F}" Margin="0,1,0,0"/>
-                <TextBlock Text="本软件仍在持续完善中，可能存在任何形式的 Bug、卡顿或识别错误；欢迎反馈或提交问题，敬请谅解。" FontSize="9" Foreground="{DynamicResource T_A8783F}" Margin="0,2,0,0"/>
+                <TextBlock TextWrapping="Wrap" Text="第一次打开地图时，点击“单次抓取”；也支持前往其他玩家星球" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource T_5A452B}"/>
+                <TextBlock TextWrapping="Wrap" Text="自动识别 PID / UID 并重建当前星球；进入其他玩家星球后重新抓取即可重建该星球。" FontSize="9.5" Foreground="{DynamicResource T_9B845F}" Margin="0,1,0,0"/>
+                <TextBlock TextWrapping="Wrap" Text="本软件仍在持续完善中，可能存在任何形式的 Bug、卡顿或识别错误；欢迎反馈或提交问题，敬请谅解。" FontSize="9" Foreground="{DynamicResource T_A8783F}" Margin="0,2,0,0"/>
               </StackPanel>
-            </StackPanel>
+            </DockPanel>
           </Border>
 
           <!-- open-source / free declaration -->
           <Border Grid.Row="6" Margin="0,10,0,0" VerticalAlignment="Top" CornerRadius="13" Background="{DynamicResource B_FFF3ED}" BorderBrush="{DynamicResource E_EFC8B9}" BorderThickness="1" Padding="10,8">
-            <StackPanel Orientation="Horizontal">
+            <DockPanel>
               <Border Width="29" Height="29" CornerRadius="9" Background="{DynamicResource B_FBE2D8}" BorderBrush="{DynamicResource E_EFC8B9}" BorderThickness="1" VerticalAlignment="Top">
                 <TextBlock Text="i" FontFamily="Trebuchet MS" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource T_A14D38}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
               </Border>
               <StackPanel Margin="10,0,0,0">
-                <TextBlock Text="开源与免费声明" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource T_56412A}"/>
+                <TextBlock TextWrapping="Wrap" Text="开源与免费声明" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource T_56412A}"/>
                 <TextBlock Text="本软件基于 PolyForm Noncommercial 1.0.0 许可证开源。" FontSize="9.5" Foreground="{DynamicResource T_9B845F}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                 <TextBlock Text="软件完全免费、开源且不具盈利性质，禁止任何商业用途；付费获取可能是倒卖或诈骗。" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource AlertRed}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                <TextBlock Text="请遵守游戏用户协议，勿滥用工具。" FontSize="9" Foreground="{DynamicResource T_A8783F}" Margin="0,2,0,0"/>
+                <TextBlock TextWrapping="Wrap" Text="请遵守游戏用户协议，勿滥用工具。" FontSize="9" Foreground="{DynamicResource T_A8783F}" Margin="0,2,0,0"/>
               </StackPanel>
-            </StackPanel>
+            </DockPanel>
           </Border>
+          </Grid>
+          </ScrollViewer>
 
           <!-- footer -->
-          <Grid Grid.Row="7">
+          <Grid x:Name="Footer" Grid.Row="1" Margin="0,8,0,0">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*"/>
               <ColumnDefinition Width="Auto"/>
@@ -576,7 +600,7 @@
               </StackPanel>
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-              <TextBlock Text="Windows 10/11 · 64 位" FontSize="10" Foreground="{DynamicResource T_A18A67}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+              <TextBlock x:Name="PlatformLabel" Text="Windows 10/11 · 64 位" FontSize="10" Foreground="{DynamicResource T_A18A67}" VerticalAlignment="Center" Margin="0,0,12,0"/>
               <Button x:Name="TrayButton" Style="{StaticResource ExitButtonStyle}" Click="TrayButton_Click" Content="最小化到托盘" Margin="0,0,8,0" ToolTip="隐藏到系统托盘并保持服务运行"/>
               <Button x:Name="ExitButton" Style="{StaticResource ExitButtonStyle}" Click="ExitButton_Click" Content="退出软件"/>
             </StackPanel>

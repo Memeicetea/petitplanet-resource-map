@@ -39,7 +39,6 @@ namespace ResourceMapLauncher
                     Shutdown();
                     return;
                 }
-                Maintenance.Run();
                 ThemeManager.Initialize();
                 base.OnStartup(e);
             }

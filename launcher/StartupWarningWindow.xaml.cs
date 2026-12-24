@@ -16,6 +16,7 @@ namespace ResourceMapLauncher
         public StartupWarningWindow()
         {
             InitializeComponent();
+            WindowFrame.FitDialog(this, Frame);
             _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
             _timer.Tick += Timer_Tick;
             // SizeToContent changes Root's height independently of the initial

@@ -330,8 +330,31 @@ namespace ResourceMapLauncher
             base.OnClosed(e);
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MinMaxInfo
+        {
+            public Drawing.Point Reserved, MaxSize, MaxPosition, MinTrackSize, MaxTrackSize;
+        }
+
         private IntPtr HotkeyWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
+            // WindowChrome on a transparent window otherwise expands beyond
+            // the screen. WM_GETMINMAXINFO uses monitor-relative native pixels.
+            const int WM_GETMINMAXINFO = 0x0024;
+            if (msg == WM_GETMINMAXINFO)
+            {
+                var screen = Forms.Screen.FromHandle(hwnd);
+                var work = screen.WorkingArea;
+                var info = Marshal.PtrToStructure<MinMaxInfo>(lParam);
+                info.MaxPosition = new Drawing.Point(work.Left - screen.Bounds.Left, work.Top - screen.Bounds.Top);
+                info.MaxSize = new Drawing.Point(work.Width, work.Height);
+                var dpi = VisualTreeHelper.GetDpi(this);
+                info.MinTrackSize = new Drawing.Point((int)Math.Ceiling(MinWidth * dpi.DpiScaleX),
+                                                     (int)Math.Ceiling(MinHeight * dpi.DpiScaleY));
+                Marshal.StructureToPtr(info, lParam, false);
+                handled = true;
+                return IntPtr.Zero;
+            }
             if (msg == WM_HOTKEY)
             {
                 int id = wParam.ToInt32();
@@ -800,8 +823,7 @@ namespace ResourceMapLauncher
 
         private void Window_SizeChanged(object sender, SizeChangedEventArgs e)
         {
-            if (Root.ActualWidth > 0 && Root.ActualHeight > 0)
-                Root.Clip = new RectangleGeometry(new Rect(0, 0, Root.ActualWidth, Root.ActualHeight), 16, 16);
+            UpdateLayoutForSize();
         }
 
         private void Window_Closing(object? sender, CancelEventArgs e)
@@ -811,26 +833,44 @@ namespace ResourceMapLauncher
             _ = ShowCloseChoiceAsync();
         }
 
-        private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        // WindowChrome handles the caption drag, double-click and edge hit tests.
+        private void Maximize_Click(object sender, RoutedEventArgs e)
         {
-            if (e.ButtonState != MouseButtonState.Pressed) return;
-            if (FindParent<Button>(e.OriginalSource as DependencyObject) != null) return;
-            try
-            {
-                if (e.ClickCount == 2) return;
-                DragMove();
-            }
-            catch { }
+            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
         }
 
-        private static T? FindParent<T>(DependencyObject? child) where T : DependencyObject
+        private WindowState _lastVisibleState = WindowState.Normal;
+        private void Window_StateChanged(object sender, EventArgs e)
         {
-            while (child != null)
-            {
-                if (child is T match) return match;
-                child = VisualTreeHelper.GetParent(child);
-            }
-            return null;
+            if (WindowState == WindowState.Minimized || MaximizeButton == null) return;
+            _lastVisibleState = WindowState;
+            bool full = WindowState == WindowState.Maximized;
+            MaximizeButton.ToolTip = full ? "还原" : "最大化";
+            MaxGlyph.Visibility = full ? Visibility.Collapsed : Visibility.Visible;
+            RestoreGlyph.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
+            Root.CornerRadius = new CornerRadius(full ? 0 : 16);
+            UpdateLayoutForSize();
+        }
+
+        private void UpdateLayoutForSize()
+        {
+            if (BodyScale == null || WindowState == WindowState.Minimized) return;
+            double w = Root.ActualWidth, h = Root.ActualHeight;
+            if (w <= 0 || h <= 0) return;
+            double radius = Root.CornerRadius.TopLeft;
+            Root.Clip = new RectangleGeometry(new Rect(0, 0, w, h), radius, radius);
+            bool wide = w >= 960 && h >= 480;
+            Hero.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
+            HeroColumn.Width = wide ? new GridLength(36, GridUnitType.Star) : new GridLength(0);
+            // Scale fonts, cards and spacing together in logical (DPI-independent) units.
+            // On short screens keep the text readable and scroll the card stack.
+            double scale = Math.Min(w / (wide ? 1080 : 660), (h - 44) / 676);
+            scale = Math.Min(w / (wide ? 1000 : 560), Math.Max(.94, Math.Min(2.25, scale)));
+            BodyScale.ScaleX = BodyScale.ScaleY = scale;
+            double panelWidth = w * (wide ? .64 : 1) / scale;
+            ConsolePanel.Margin = panelWidth < 650 ? new Thickness(16, 14, 16, 12) : new Thickness(26, 20, 28, 16);
+            PlatformLabel.Visibility = panelWidth >= 670 ? Visibility.Visible : Visibility.Collapsed;
+            TitleCaption.Visibility = w >= 590 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
@@ -872,7 +912,6 @@ namespace ResourceMapLauncher
                 }
             }
             catch { }
-            WindowState = WindowState.Normal;
             EnsureTrayIcon();
             if (_trayIcon != null) _trayIcon.Visible = true;
             ShowInTaskbar = false;
@@ -885,7 +924,7 @@ namespace ResourceMapLauncher
             try { _trayMenuWindow?.Close(); } catch { }
             ShowInTaskbar = true;
             Show();
-            WindowState = WindowState.Normal;
+            WindowState = _lastVisibleState;
             try { Activate(); } catch { }
         }
 
