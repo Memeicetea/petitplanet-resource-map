@@ -4255,9 +4255,18 @@ function layoutFish(markers){
     const hx=Math.max(...g.map(a=>a.half));
     const hy=Math.max(...g.map(a=>(a.up+a.down)/2));
     for(let i=1;i<g.length;i++){
-      const [ox,oy]=offsets[Math.min(i,offsets.length-1)];
+      const [ox,oy]=offsets[i] || fishLabelSlots[i-1] || [i,0];
       g[i].x += ox*hx;
       g[i].y += oy*hy;
+    }
+    // Translate a whole stack by the minimum needed to clear the sidebar.
+    // Never drag a marker back into view after its anchor has been panned off.
+    const right=mapArea?.right || VW;
+    if(g[0].x>=0 && g[0].x<right){
+      const leftEdge=Math.min(...g.map(a=>a.x-a.half));
+      const rightEdge=Math.max(...g.map(a=>a.x+a.half));
+      const shift=Math.max(1-leftEdge,Math.min(0,right-1-rightEdge));
+      if(shift) for(const a of g) a.x+=shift;
     }
   }
 }
@@ -4363,6 +4372,9 @@ function mapPointFromClient(cx,cy){
   return {x:(cx-r.left)*VW/Math.max(1,r.width), y:(cy-r.top)*VH/Math.max(1,r.height)};
 }
 function hitAtPoint(x,y){
+  // v1.1.2 permits overlapping fish. Pick the nearest marker in the top fish
+  // layer, preserving draw order for other kinds and for equal distances.
+  let fish=null, distance=Infinity;
   for(let i=state.hits.length-1;i>=0;i--){
     const h=state.hits[i];
     if(x<h.x0 || x>h.x1 || y<h.y0 || y>h.y1) continue;
@@ -4376,9 +4388,11 @@ function hitAtPoint(x,y){
         continue;
       }
     }
-    return h;
+    if(!state.fishInfoByGuid.has(h.guid)) return fish || h;
+    const d=(x-(h.x0+h.x1)/2)**2+(y-(h.y0+h.y1)/2)**2;
+    if(d<distance){ fish=h; distance=d; }
   }
-  return null;
+  return fish;
 }
 function hitAnchorPoint(hit){
   const cx=(hit.x0+hit.x1)/2, cy=(hit.y0+hit.y1)/2;

@@ -150,7 +150,8 @@ async function test(browser) {
     assert.equal(result.counts.types.fish, count);
     for (const [i, a] of result.hits.entries()) {
       assert.equal(a.hit, a.guid);
-      for (const b of result.hits.slice(i + 1)) assert(!overlaps(a, b), 'overlapping ' + a.guid + ' and ' + b.guid);
+      // v1.1.2 allows partial overlap but every center must remain distinct and selectable.
+      for (const b of result.hits.slice(i + 1)) assert(a.x!==b.x || a.y!==b.y, 'stacked ' + a.guid + ' and ' + b.guid);
     }
   };
   for (const result of [initial, nameOnly]) {
@@ -159,8 +160,17 @@ async function test(browser) {
     assert.deepEqual(result.hits.map(h => h.rgb), [[238, 80, 56], [22, 119, 204]]);
     assert.deepEqual(result.hits.map(h => h.guid), [id(1), id(2)]);
     assert.deepEqual(result.hits[0].anchor, result.hits[1].anchor);
-    assert(result.hits[0].x < result.hits[0].anchor[0] && result.hits[1].x > result.hits[1].anchor[0]);
+    const [a,b]=result.hits;
+    assert.equal(a.x, a.anchor[0]);
+    assert.equal(b.x-a.x, Math.max(a.x1-a.x0,b.x1-b.x0)/2);
+    assert(overlaps(a,b));
   }
+  const halo = await page.evaluate(guid => {
+    const marker=pulseNodes.get(guid), rect=marker.getBoundingClientRect();
+    return {x:rect.left+rect.width/2, water:marker.water};
+  },id(1));
+  assert(Math.abs(halo.x-initial.hits[0].x)<1);
+  assert.equal(halo.water,3);
   // Each outline can be hidden independently without filtering the linked fish.
   const modes = await page.evaluate(() => {
     const fish = state.fishGroups.find(f => f.fish_config === 41001);
