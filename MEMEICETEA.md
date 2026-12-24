@@ -1,6 +1,21 @@
 # MemeIcetea 本地定制分支
 
-在项目根目录使用 PowerShell 7。作者仓库保留为 origin，个人分支为 MemeIcetea。main 跟踪 origin/main。个人分支没有推送目标，以下步骤都只修改本地仓库。
+在项目根目录使用 PowerShell 7。origin 指向自己的 [Fork](https://github.com/Memeicetea/petitplanet-resource-map)，upstream 指向[作者仓库](https://github.com/WeskNissenFOX/petitplanet-resource-map)。main 跟踪 upstream/main。日常开发和构建使用 MemeIcetea 分支。
+
+## GitHub Actions 自动构建
+
+推送到 MemeIcetea 或推送匹配 vX.X.X-MemeIcetea 的新标签时，GitHub 在 Windows x64 上执行离线测试并编译。也可以在 [Actions](https://github.com/Memeicetea/petitplanet-resource-map/actions/workflows/windows.yml) 选择 Run workflow 手动构建。标签版本必须与 update.json 一致。
+
+打开成功的运行记录，在 Artifacts 中下载便携包和 SHA256，解压下载文件后再完整解压里面的程序 ZIP。仅保留 14 天，不自动发布 Release。CI 使用作者完整包中经过校验的资源和依赖，搭配官方嵌入式 CPython 3.14.5。程序、网页和服务端来自当前提交。构建脚本只打入五张静态表，不读取个人 state。
+
+**云端包不含本机游戏图标。** 如需图标和离线动效示例，请自行将原有 icons 目录中的 PNG 与 manifest.json 放回新目录。云端包不会替换原有 manifest.json。本地完整包构建仍默认使用本地图标。
+
+如需在干净的 Windows 检出目录复现 CI，可执行以下命令。依赖下载需要联网，准备脚本检测到已有 runtime 或 map-assets 时会停止，以免改写安装目录。
+
+~~~powershell
+python -I tools/MemeIcetea/prepare_ci.py
+pwsh -NoProfile -File tools/MemeIcetea/Build.ps1 -WithoutIcons
+~~~
 
 ## 同步作者的新版本
 
@@ -9,12 +24,12 @@
 ~~~powershell
 git switch MemeIcetea
 git status --short
-git fetch origin
-git log --oneline HEAD..origin/main
+git fetch upstream
+git log --oneline HEAD..upstream/main
 git for-each-ref --sort=-version:refname --format="%(refname) %(objectname:short)" refs/upstream-tags/
 ~~~
 
-有本地改动时，先检查并按文件提交。按需要选择一个合并目标。正式版用对应的标签引用，开发版可直接合并 origin/main。例如本次使用的正式版命令如下。
+有本地改动时，先检查并按文件提交。按需要选择一个合并目标。正式版用对应的标签引用，开发版可直接合并 upstream/main。例如本次使用的正式版命令如下。
 
 ~~~powershell
 git merge --no-ff refs/upstream-tags/v1.1.2
@@ -25,10 +40,11 @@ git merge --no-ff refs/upstream-tags/v1.1.2
 重新克隆时要重新配置远端引用。对已有普通克隆，以下命令只需执行一次。本机已经配置完成。
 
 ~~~powershell
-git config --local --replace-all remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
-git config --local --add remote.origin.fetch '+refs/tags/*:refs/upstream-tags/*'
-git config --local remote.origin.tagOpt --no-tags
-git fetch origin
+git remote add upstream https://github.com/WeskNissenFOX/petitplanet-resource-map.git
+git config --local --replace-all remote.upstream.fetch '+refs/heads/*:refs/remotes/origin/*'
+git config --local --add remote.upstream.fetch '+refs/tags/*:refs/upstream-tags/*'
+git config --local remote.upstream.tagOpt --no-tags
+git fetch upstream
 ~~~
 
 ## 构建 Windows x64 定制包
@@ -54,3 +70,5 @@ node tests/test_webgl_recovery.cjs
 ~~~
 
 浏览器测试需要 Node.js、Playwright、Chrome 和 map-assets/vendor/three.min.js。测试使用模拟数据。通过后在个人分支提交改动并为该提交创建本地标签，如 v1.1.2-MemeIcetea。勿移动已有标签。启动器检查的是作者发布渠道，直接安装上游版本会覆盖个人定制。请保留许可和风险提示，仅供个人非商业使用。
+
+确认本地提交后，使用 git push -u origin MemeIcetea 触发分支构建。请勿推送备份引用或使用镜像推送。

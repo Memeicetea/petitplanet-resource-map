@@ -1,6 +1,6 @@
 #requires -Version 7.3
 [CmdletBinding()]
-param([string]$ReleaseZip, [switch]$LauncherOnly)
+param([string]$ReleaseZip, [switch]$LauncherOnly, [switch]$WithoutIcons)
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
@@ -43,7 +43,9 @@ using System.Reflection;
     Write-Output "$label  $exe"
     if (!$LauncherOnly) {
         if (!$ReleaseZip) { $ReleaseZip = "_build\upstream\$upstream.zip" }
-        & .\runtime\python.exe -X utf8 "$PSScriptRoot/package.py" $upstream $ReleaseZip
+        $options = @()
+        if ($WithoutIcons) { $options += '--without-icons' }
+        & .\runtime\python.exe -X utf8 "$PSScriptRoot/package.py" $upstream $ReleaseZip @options
         if ($LASTEXITCODE) { throw 'Portable package failed' }
     }
 } finally {

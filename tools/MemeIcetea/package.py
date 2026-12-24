@@ -1,8 +1,8 @@
 """Package local sources with verified release data and the portable runtime."""
+import argparse
 import hashlib
 from pathlib import Path
 import re
-import sys
 import zipfile
 
 # No account data from the working state directory may enter an archive.
@@ -11,7 +11,7 @@ STATIC = {"state/" + name + ".json" for name in (
 )}
 
 
-def package(version, release):
+def package(version, release, without_icons=False):
     label = version + "-MemeIcetea"
     out = Path("dist", label)
     exe = out / "PetitPlanet Map.exe"
@@ -27,8 +27,8 @@ def package(version, release):
         raise ValueError("Map and launcher versions differ")
     files = ["snapshot_view.html", "使用说明.txt", "水波纹动效对比.html", "requirements.txt",
              "LICENSE", "THIRD_PARTY_NOTICES.md", "README.md", "MEMEICETEA.md"]
-    icons = sorted(Path("icons").glob("*.png"))
-    if not icons:
+    icons = [] if without_icons else sorted(Path("icons").glob("*.png"))
+    if not without_icons and not icons:
         raise ValueError("Missing local icon library")
     temp = archive.with_suffix(".partial")
     with zipfile.ZipFile(release) as src, zipfile.ZipFile(
@@ -45,7 +45,11 @@ def package(version, release):
             dst.write(name)
         dst.write(notes, "RELEASE_NOTES.md")
         dst.write(exe, exe.name)
-        dst.write("icons/manifest.json")
+        if without_icons:
+            # Keep an icons/ directory for the launcher without replacing a user's manifest.
+            dst.writestr("icons/README.txt", "Copy your local PNG files and manifest.json here.\n")
+        else:
+            dst.write("icons/manifest.json")
         for icon in icons:
             dst.write(icon)
         for file in sorted(Path("runtime").rglob("*")):
@@ -54,7 +58,9 @@ def package(version, release):
     with zipfile.ZipFile(temp) as z:
         names = set(z.namelist())
         required = {"runtime/python.exe", "snapshot_server.py", "map-assets/road-palette.js",
-                    "map-assets/vendor/three.min.js", "icons/manifest.json", exe.name}
+                    "map-assets/vendor/three.min.js", "icons/README.txt" if without_icons else "icons/manifest.json", exe.name}
+        if without_icons and {f for f in names if f.startswith("icons/")} != {"icons/README.txt"}:
+            raise ValueError("Local icons cannot be included in CI")
         if len(names) != len(z.namelist()) or not required <= names:
             raise ValueError(f"Duplicate or missing files: {required - names}")
         if {f for f in names if f.startswith("state/")} != STATIC:
@@ -67,4 +73,8 @@ def package(version, release):
 
 
 if __name__ == "__main__":
-    package(sys.argv[1], Path(sys.argv[2]))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("version")
+    parser.add_argument("release", type=Path)
+    parser.add_argument("--without-icons", action="store_true")
+    package(**vars(parser.parse_args()))
