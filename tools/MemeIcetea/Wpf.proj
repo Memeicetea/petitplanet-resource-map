@@ -1,0 +1,11 @@
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+<PropertyGroup>
+<OutputType>WinExe</OutputType><RootNamespace>ResourceMapLauncher</RootNamespace><AssemblyName>ResourceMapLauncher</AssemblyName><TargetFrameworkVersion>v4.0</TargetFrameworkVersion><OutputPath>bin\</OutputPath>
+</PropertyGroup>
+<ItemGroup>
+<ApplicationDefinition Include="App.xaml" /><Page Include="*Window.xaml" /><Resource Include="Assets\*.png" />
+<Compile Include="*.cs"/>
+<Reference Include="System;System.Core;System.Xaml;WindowsBase;PresentationCore;PresentationFramework;System.Drawing;System.Windows.Forms;System.Xml"/>
+</ItemGroup>
+<Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets"/>
+</Project>
