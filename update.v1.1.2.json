@@ -1,0 +1,14 @@
+{
+  "version": "v1.1.2",
+  "summary": [
+    "合并 #9–#14：路面材质缓存、图鉴账号隔离、鱼影分组、鱼类图标布局、WebGL 中断回退、抓取错误分类",
+    "鱼类图标固定显示在原生投影位置，仅在完全堆叠时按半个图标的宽高分离，不绘制连线",
+    "增加网络行为与隐私说明；.xyz 域名仅用于 Cloudflare 云更新通知",
+    "启动器与页面版本更新为 v1.1.2",
+    "今日 MaaPetit 项目部分用户，与其它自动化项目，因游戏官方对自动化脚本工具的处理而收到警告邮件，与本项目工具无关。但使用前仍需注意，在游玩时使用由第三方开发的软件会对您的账号安全带来风险和影响，请您自行分辨风险。"
+  ],
+  "download_url": "https://github.com/WeskNissenFOX/petitplanet-resource-map/releases/download/v1.1.2/PetitPlanet-Resource-Map-v1.1.2-windows-x64.zip",
+  "html_url": "https://github.com/WeskNissenFOX/petitplanet-resource-map/releases/tag/v1.1.2",
+  "lanzou_url": "https://wwapd.lanzn.com/imfx44kmmihe",
+  "lanzou_password": "5521"
+}

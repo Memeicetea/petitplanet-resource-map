@@ -4,8 +4,8 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent
-OUT = ROOT / 'dist' / '星布谷地资源地图-v1.1.1-完整包'
-ZIP = ROOT / 'dist' / 'PetitPlanet-Resource-Map-v1.1.1-windows-x64.zip'
+OUT = ROOT / 'dist' / '星布谷地资源地图-v1.1.2-完整包'
+ZIP = ROOT / 'dist' / 'PetitPlanet-Resource-Map-v1.1.2-windows-x64.zip'
 if OUT.exists(): shutil.rmtree(OUT)
 if ZIP.exists(): ZIP.unlink()
 (OUT / 'state').mkdir(parents=True)
@@ -98,7 +98,7 @@ if (ROOT / 'docs' / 'screenshots').exists():
     shutil.copytree(ROOT / 'docs' / 'screenshots', OUT / 'docs' / 'screenshots')
 shutil.copy2(ROOT / 'LICENSE', OUT / 'LICENSE')
 shutil.copy2(ROOT / 'THIRD_PARTY_NOTICES.md', OUT / 'THIRD_PARTY_NOTICES.md')
-readme = ROOT / 'README_full_v1.1.1.md'
+readme = ROOT / 'README_full_v1.1.2.md'
 OUT.joinpath('README.md').write_text(package_doc(readme.read_text(encoding='utf8')), encoding='utf8')
 if (ROOT / 'RELEASE_NOTES.md').exists():
     OUT.joinpath('RELEASE_NOTES.md').write_text(package_doc((ROOT / 'RELEASE_NOTES.md').read_text(encoding='utf8')), encoding='utf8')
@@ -146,6 +146,6 @@ with zipfile.ZipFile(ZIP) as z:
 print('package check ok', len(PACKAGE_REQUIRED), 'required entries')
 print('models', len(json.load(open(OUT / 'map-assets' / 'models-3d.json', encoding='utf8'))))
 sha256 = hashlib.sha256(ZIP.read_bytes()).hexdigest()
-(ROOT / 'dist' / 'SHA256-v1.1.1.txt').write_text(
+(ROOT / 'dist' / 'SHA256-v1.1.2.txt').write_text(
     f"{sha256}  {ZIP.name}\n", encoding='utf8')
 print('sha256', sha256)

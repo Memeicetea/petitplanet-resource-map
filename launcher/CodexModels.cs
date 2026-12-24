@@ -32,9 +32,11 @@ namespace ResourceMapLauncher
     [DataContract]
     public class CodexCaptureResponse
     {
+        [DataMember(Name = "cleanup_pending")] public bool cleanup_pending { get; set; }
         [DataMember(Name = "ok")] public bool ok { get; set; }
         [DataMember(Name = "configs")] public int configs { get; set; }
         [DataMember(Name = "unlocked")] public int unlocked { get; set; }
+        [DataMember(Name = "error_category")] public string? error_category { get; set; }
         [DataMember(Name = "error")] public string? error { get; set; }
     }
 

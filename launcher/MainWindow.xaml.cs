@@ -116,7 +116,7 @@ namespace ResourceMapLauncher
             InitializeComponent();
             WindowFrame.AddRoundedFrame(this, Root, "E_D9C7A5");
             _root = FindRoot();
-            AppendLog("启动器启动 root=" + _root + " version=v1.1.1");
+            AppendLog("启动器启动 root=" + _root + " version=v1.1.2");
             _gameProfile = ReadGameProfile();
             ApplyGameProfileUI();
             _profileReady = true;
@@ -615,12 +615,8 @@ namespace ResourceMapLauncher
                 }
                 if (string.Equals(error, _lastShownCaptureError, StringComparison.Ordinal)) return;
                 _lastShownCaptureError = error;
-                var kind = status.last_error_kind ?? "";
-                bool permission = kind == "permission" ||
-                    error.Contains("WinError 5") || error.Contains("拒绝访问") || error.Contains("Access is denied");
-                bool resources = kind == "commit_limit" ||
-                    error.Contains("1455") || error.Contains("1450") || error.Contains("PssCaptureSnapshot");
-                if (permission)
+                var category = CaptureFeedback.Category(status.last_error_category, error, status.last_error_kind);
+                if (category == "permission")
                 {
                     var choice = MessageBox.Show(this,
                         "读取游戏进程被拒绝。\n\n常见原因：游戏以管理员权限运行，而本软件不是管理员。\n" +
@@ -628,13 +624,9 @@ namespace ResourceMapLauncher
                         "抓取被拒绝 · 需要管理员权限", MessageBoxButton.YesNo, MessageBoxImage.Warning);
                     if (choice == MessageBoxResult.Yes) RestartAsAdministrator();
                 }
-                else if (resources)
+                else if (CaptureFeedback.Message(category) is string hint)
                 {
-                    MessageBox.Show(this,
-                        "PSS 快照失败：系统资源或内存不足（错误 1450/1455）。\n\n" +
-                        "请关闭其他占用内存的程序，增大 Windows 虚拟内存/页面文件，或重启游戏/电脑后再试。\n\n" +
-                        "这不是权限问题，也不代表游戏文件损坏。",
-                        "抓取失败 · 系统资源不足", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBox.Show(this, hint, "抓取失败", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
                 else
                 {
@@ -1652,6 +1644,7 @@ namespace ResourceMapLauncher
         [DataMember(Name = "ok")] public bool ok { get; set; }
         [DataMember(Name = "last_error")] public string? last_error { get; set; }
         [DataMember(Name = "last_error_kind")] public string? last_error_kind { get; set; }
+        [DataMember(Name = "last_error_category")] public string? last_error_category { get; set; }
         [DataMember(Name = "last_capture")] public double? last_capture { get; set; }
         [DataMember(Name = "capturing")] public bool capturing { get; set; }
     }

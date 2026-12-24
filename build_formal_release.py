@@ -1,4 +1,4 @@
-"""Build the v1.1.0 formal source/interface/data/renderer package.
+"""Build the v1.1.2 formal source/interface/data/renderer package.
 
 This package intentionally has no launcher EXE, no Python runtime, no HTML/CSS
 layout, no icon files, no reference-site low-poly models, and no Star Station /
@@ -14,8 +14,8 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-OUT = ROOT / 'formal' / 'v1.1.0' / 'PetitPlanet-Resource-Map-v1.1.0-source'
-ZIP = ROOT / 'formal' / 'v1.1.0' / 'PetitPlanet-Resource-Map-v1.1.0-source.zip'
+OUT = ROOT / 'formal' / 'v1.1.2' / 'PetitPlanet-Resource-Map-v1.1.2-source'
+ZIP = ROOT / 'formal' / 'v1.1.2' / 'PetitPlanet-Resource-Map-v1.1.2-source.zip'
 RUNTIME_SITE = ROOT / 'dist' / '星布谷地资源地图-快照版' / 'runtime' / 'Lib' / 'site-packages'
 
 if OUT.exists():
@@ -113,7 +113,7 @@ with zipfile.ZipFile(ZIP) as z:
 sha = hashlib.sha256(ZIP.read_bytes()).hexdigest()
 (ZIP.parent / 'SHA256.txt').write_text(f"{sha}  {ZIP.name}\n", encoding='utf8')
 (ZIP.parent / 'PACKAGE_INFO.txt').write_text(
-    'version=v1.1.0\nkind=formal-source-developer-kit\n'
+    'version=v1.1.2\nkind=formal-source-developer-kit\n'
     'contains_exe=false\ncontains_python_runtime=false\ncontains_html=false\n'
     'contains_layout=false\ncontains_icons=false\ncontains_reference_lowpoly=false\n'
     f'sha256={sha}\n', encoding='utf8')
