@@ -6,7 +6,7 @@
 
 推送到 MemeIcetea 或推送匹配 vX.X.X-MemeIcetea 的新标签时，GitHub 在 Windows x64 上执行离线测试并编译。也可以在 [Actions](https://github.com/Memeicetea/petitplanet-resource-map/actions/workflows/windows.yml) 选择 Run workflow 手动构建。标签版本必须与 update.json 一致。
 
-打开成功的运行记录，在 Artifacts 中下载便携包和 SHA256，解压下载文件后再完整解压里面的程序 ZIP。仅保留 14 天，不自动发布 Release。CI 使用作者完整包中经过校验的资源和依赖，搭配官方嵌入式 CPython 3.14.5。程序、网页和服务端来自当前提交。构建脚本只打入五张静态表，不读取个人 state。
+打开成功的运行记录，在 Artifacts 中下载便携包和 SHA256，解压下载文件后再完整解压里面的程序 ZIP。Actions 产物保留 14 天。仅推送符合命名规则的标签时，构建成功后会额外发布到 [GitHub Releases](https://github.com/Memeicetea/petitplanet-resource-map/releases)，分支推送和手动运行不会发布。CI 使用作者完整包中经过校验的资源和依赖，搭配官方嵌入式 CPython 3.14.5。程序、网页和服务端来自当前提交。构建脚本只打入五张静态表，不读取个人 state。
 
 **云端包不含本机游戏图标。** 如需图标和离线动效示例，请自行将原有 icons 目录中的 PNG 与 manifest.json 放回新目录。云端包不会替换原有 manifest.json。本地完整包构建仍默认使用本地图标。
 
@@ -72,3 +72,16 @@ node tests/test_webgl_recovery.cjs
 浏览器测试需要 Node.js、Playwright、Chrome 和 map-assets/vendor/three.min.js。测试使用模拟数据。通过后在个人分支提交改动并为该提交创建本地标签，如 v1.1.2-MemeIcetea。勿移动已有标签。启动器检查的是作者发布渠道，直接安装上游版本会覆盖个人定制。请保留许可和风险提示，仅供个人非商业使用。
 
 确认本地提交后，使用 git push -u origin MemeIcetea 触发分支构建。请勿推送备份引用或使用镜像推送。
+
+## 发布新版本
+
+在 MemeIcetea 分支确认项目版本、update.json、发布说明、校验值、网页版本和使用说明均已同步，改动已提交。先推送分支，确认构建通过，再为当前提交创建并推送新标签。
+
+~~~powershell
+$version = (Get-Content update.json -Raw | ConvertFrom-Json).version
+$tag = "$version-MemeIcetea"
+git tag -a $tag -m $tag HEAD
+if ($LASTEXITCODE -eq 0) { git push origin "refs/tags/$tag" }
+~~~
+
+发布任务只读取同一次运行的便携包，复验 SHA256 后上传 Windows x64 ZIP 和同名校验文件。测试和编译任务仅有读取权限。公开发布后请使用新版本号，不要强制修改已有标签。
